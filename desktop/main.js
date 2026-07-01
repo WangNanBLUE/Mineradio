@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, screen, session, globalShortcut, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, screen, session, globalShortcut, dialog, Tray, nativeImage } = require('electron');
 const net = require('net');
 const path = require('path');
 const fs = require('fs');
@@ -17,6 +17,12 @@ let desktopLyricsMousePoller = null;
 let desktopLyricsMousePollerBuffer = '';
 let desktopLyricsHotBounds = null;
 let desktopLyricsLastMiddleAt = 0;
+let menuBarLyricsState = {};
+let menuBarLyricsTextTray = null;
+let menuBarLyricsPrevTray = null;
+let menuBarLyricsPlayTray = null;
+let menuBarLyricsNextTray = null;
+let menuBarLyricsTrayLastTitle = '';
 let wallpaperWindow = null;
 let wallpaperState = {};
 let htmlFullscreenActive = false;
@@ -32,6 +38,8 @@ const MIN_WINDOWED_HEIGHT = 540;
 const APP_NAME = 'Mineradio';
 const APP_USER_MODEL_ID = 'com.mineradio.desktop';
 const APP_ICON_ICO = path.join(__dirname, '..', 'build', 'icon.ico');
+const APP_ICON_PNG = path.join(__dirname, '..', 'build', 'icon.png');
+const APP_ICON = process.platform === 'win32' ? APP_ICON_ICO : APP_ICON_PNG;
 const NETEASE_LOGIN_PARTITION = 'persist:mineradio-netease-login';
 const NETEASE_LOGIN_URL = 'https://music.163.com/#/login';
 const QQ_LOGIN_PARTITION = 'persist:mineradio-qqmusic-login';
@@ -48,12 +56,15 @@ const CHROMIUM_PERFORMANCE_SWITCHES = [
   ['disable-renderer-backgrounding'],
   ['disable-backgrounding-occluded-windows'],
   ['force_high_performance_gpu'],
-  ['use-angle', 'd3d11'],
 ];
 for (const [name, value] of CHROMIUM_PERFORMANCE_SWITCHES) {
   if (value == null) app.commandLine.appendSwitch(name);
   else app.commandLine.appendSwitch(name, value);
 }
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('use-angle', 'd3d11');
+}
+console.log('[MenuBarLyrics] feature loaded', { platform: process.platform });
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 
 const QQ_LOGIN_COOKIE_PRIORITY = [
@@ -272,6 +283,11 @@ function getUpdateDownloadDir() {
   return path.join(app.getPath('userData'), 'updates');
 }
 
+function openExternalUrl(url) {
+  if (!/^https?:\/\//i.test(String(url || ''))) return Promise.resolve();
+  return shell.openExternal(url).catch(() => {});
+}
+
 function shouldEnsureDesktopShortcut() {
   if (process.platform !== 'win32') return false;
   if (process.env.MINERADIO_NO_DESKTOP_SHORTCUT === '1') return false;
@@ -417,7 +433,7 @@ async function openNeteaseMusicLoginWindow(owner) {
       autoHideMenuBar: true,
       title: '网易云音乐登录',
       backgroundColor: '#111111',
-      icon: APP_ICON_ICO,
+      icon: APP_ICON,
       webPreferences: {
         partition: NETEASE_LOGIN_PARTITION,
         contextIsolation: true,
@@ -451,7 +467,7 @@ async function openNeteaseMusicLoginWindow(owner) {
       if (/^https?:\/\/([^/]+\.)?(163|music\.163|netease)\.com/i.test(url)) {
         loginWindow.loadURL(url).catch((e) => console.warn('Netease login popup navigation failed:', e.message));
       } else if (/^https?:\/\//i.test(url)) {
-        shell.openExternal(url).catch(() => {});
+        openExternalUrl(url);
       }
       return { action: 'deny' };
     });
@@ -519,7 +535,7 @@ async function openQQMusicLoginWindow(owner) {
       autoHideMenuBar: true,
       title: 'QQ 音乐登录',
       backgroundColor: '#111111',
-      icon: APP_ICON_ICO,
+      icon: APP_ICON,
       webPreferences: {
         partition: QQ_LOGIN_PARTITION,
         contextIsolation: true,
@@ -560,7 +576,7 @@ async function openQQMusicLoginWindow(owner) {
       if (/^https?:\/\//i.test(url)) {
         loginWindow.loadURL(url).catch((e) => console.warn('QQ login popup navigation failed:', e.message));
       } else {
-        shell.openExternal(url).catch(() => {});
+        openExternalUrl(url);
       }
       return { action: 'deny' };
     });
@@ -688,15 +704,20 @@ function exitFullscreenToWindow(win) {
   setTimeout(applyOnce, 500);
 }
 
+function enterFullscreen(win) {
+  if (!win || win.isDestroyed()) return;
+  windowFullscreenActive = true;
+  win.setFullScreen(true);
+  sendWindowState(win);
+}
+
 function toggleFullscreen(win) {
   if (!win || win.isDestroyed()) return;
   if (win.isFullScreen() || windowFullscreenActive) {
     exitFullscreenToWindow(win);
     return;
   }
-  windowFullscreenActive = true;
-  win.setFullScreen(true);
-  sendWindowState(win);
+  enterFullscreen(win);
 }
 
 function overlayUrl(page) {
@@ -708,6 +729,115 @@ function clampNumber(value, min, max, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
+}
+
+function menuBarLyricsSupported() {
+  return process.platform === 'darwin';
+}
+
+function createMenuBarLyricsTrayImage() {
+  return nativeImage.createFromDataURL(
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lx3sJwAAAABJRU5ErkJggg==',
+  );
+}
+
+function menuBarLyricsTitle(payload = menuBarLyricsState) {
+  const source = payload && (payload.text || payload.title || APP_NAME);
+  const normalized = String(source || APP_NAME).replace(/\s+/g, ' ').trim() || APP_NAME;
+  const maxLength = 30;
+  if (normalized.length <= maxLength) return normalized;
+  return `${normalized.slice(0, maxLength - 3)}...`;
+}
+
+function menuBarLyricsTrayByKind(kind) {
+  if (kind === 'text') return menuBarLyricsTextTray;
+  if (kind === 'prev') return menuBarLyricsPrevTray;
+  if (kind === 'play') return menuBarLyricsPlayTray;
+  if (kind === 'next') return menuBarLyricsNextTray;
+  return null;
+}
+
+function setMenuBarLyricsTrayByKind(kind, tray) {
+  if (kind === 'text') menuBarLyricsTextTray = tray;
+  else if (kind === 'prev') menuBarLyricsPrevTray = tray;
+  else if (kind === 'play') menuBarLyricsPlayTray = tray;
+  else if (kind === 'next') menuBarLyricsNextTray = tray;
+}
+
+function ensureMenuBarLyricsTray(kind, title, clickHandler, tooltip) {
+  let tray = menuBarLyricsTrayByKind(kind);
+  if (tray && typeof tray.isDestroyed === 'function' && tray.isDestroyed()) {
+    console.log('[MenuBarLyrics] stale tray discarded:', kind);
+    tray = null;
+    setMenuBarLyricsTrayByKind(kind, null);
+  }
+  if (!tray) {
+    tray = new Tray(createMenuBarLyricsTrayImage());
+    tray.on('click', clickHandler);
+    setMenuBarLyricsTrayByKind(kind, tray);
+    console.log('[MenuBarLyrics] tray created:', kind);
+  }
+  tray.setTitle(title);
+  tray.setToolTip(tooltip || title);
+  return tray;
+}
+
+function ensureMenuBarLyrics() {
+  if (!menuBarLyricsSupported()) {
+    console.log('[MenuBarLyrics] skipped: unsupported platform', process.platform);
+    return false;
+  }
+  const title = menuBarLyricsTitle(menuBarLyricsState);
+  const playTitle = menuBarLyricsState.playing ? '❚❚' : '▶';
+  menuBarLyricsNextTray = ensureMenuBarLyricsTray('next', '▶', () => sendGlobalHotkeyAction('nextTrack'), '下一首');
+  menuBarLyricsPlayTray = ensureMenuBarLyricsTray('play', playTitle, () => sendGlobalHotkeyAction('togglePlay'), menuBarLyricsState.playing ? '暂停' : '播放');
+  menuBarLyricsPrevTray = ensureMenuBarLyricsTray('prev', '◀', () => sendGlobalHotkeyAction('prevTrack'), '上一首');
+  menuBarLyricsTextTray = ensureMenuBarLyricsTray('text', title, focusMainWindow, 'Mineradio 顶部菜单栏歌词');
+  menuBarLyricsTrayLastTitle = title;
+  return true;
+}
+
+function updateMenuBarLyrics(payload = menuBarLyricsState) {
+  menuBarLyricsState = { ...menuBarLyricsState, ...(payload || {}) };
+  if (!menuBarLyricsSupported()) return;
+  if (!payload || !payload.enabled) {
+    console.log('[MenuBarLyrics] disabled');
+    closeMenuBarLyrics();
+    return;
+  }
+  if (!ensureMenuBarLyrics()) return;
+  const title = menuBarLyricsTitle(payload);
+  if (menuBarLyricsTrayLastTitle !== title) {
+    menuBarLyricsTextTray.setTitle(title);
+    menuBarLyricsTrayLastTitle = title;
+    console.log('[MenuBarLyrics] title set:', title);
+  }
+  if (menuBarLyricsPlayTray) menuBarLyricsPlayTray.setTitle(payload && payload.playing ? '❚❚' : '▶');
+}
+
+function broadcastMenuBarLyricsEnabledState(enabled) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('mineradio-menu-bar-lyrics-enabled-state', { enabled: !!enabled });
+  }
+}
+
+function closeMenuBarLyrics() {
+  menuBarLyricsState = { ...menuBarLyricsState, enabled: false };
+  destroyMenuBarLyricsTrays();
+  console.log('[MenuBarLyrics] tray destroyed');
+  broadcastMenuBarLyricsEnabledState(false);
+}
+
+function destroyMenuBarLyricsTrays() {
+  [menuBarLyricsTextTray, menuBarLyricsPrevTray, menuBarLyricsPlayTray, menuBarLyricsNextTray].forEach((tray) => {
+    if (!tray) return;
+    try { tray.destroy(); } catch (e) {}
+  });
+  menuBarLyricsTextTray = null;
+  menuBarLyricsPrevTray = null;
+  menuBarLyricsPlayTray = null;
+  menuBarLyricsNextTray = null;
+  menuBarLyricsTrayLastTitle = '';
 }
 
 function desktopLyricsDefaultBounds(payload = desktopLyricsState) {
@@ -1094,6 +1224,7 @@ function closeWallpaperWindow() {
 
 function closeOverlayWindows() {
   closeDesktopLyricsWindow();
+  closeMenuBarLyrics();
   closeWallpaperWindow();
 }
 
@@ -1232,6 +1363,41 @@ ipcMain.handle('mineradio-desktop-lyrics-update', async (_event, payload) => {
   }
 });
 
+ipcMain.handle('mineradio-menu-bar-lyrics-set-enabled', async (_event, enabled, payload) => {
+  try {
+    console.log('[MenuBarLyrics] ipc set-enabled', {
+      enabled: !!enabled,
+      text: payload && payload.text,
+      title: payload && payload.title,
+      platform: process.platform,
+    });
+    const nextState = { ...menuBarLyricsState, ...(payload || {}), enabled: !!enabled };
+    if (enabled) {
+      updateMenuBarLyrics(nextState);
+      broadcastMenuBarLyricsEnabledState(true);
+    } else {
+      closeMenuBarLyrics();
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message || 'MENU_BAR_LYRICS_FAILED' };
+  }
+});
+
+ipcMain.handle('mineradio-menu-bar-lyrics-update', async (_event, payload) => {
+  try {
+    console.log('[MenuBarLyrics] ipc update', {
+      enabled: !!(payload && payload.enabled),
+      text: payload && payload.text,
+      title: payload && payload.title,
+    });
+    updateMenuBarLyrics({ ...menuBarLyricsState, ...(payload || {}) });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message || 'MENU_BAR_LYRICS_UPDATE_FAILED' };
+  }
+});
+
 ipcMain.handle('mineradio-desktop-lyrics-set-dragging', async () => {
   return { ok: true };
 });
@@ -1352,12 +1518,13 @@ async function createWindow() {
     show: false,
     frame: false,
     fullscreen: false,
+    fullscreenable: true,
     transparent: true,
     backgroundColor: '#00000000',
     hasShadow: true,
     autoHideMenuBar: true,
     title: APP_NAME,
-    icon: APP_ICON_ICO,
+    icon: APP_ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -1368,7 +1535,7 @@ async function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openExternalUrl(url);
     return { action: 'deny' };
   });
 
@@ -1412,6 +1579,7 @@ async function createWindow() {
   });
   mainWindow.on('leave-full-screen', () => {
     windowFullscreenActive = false;
+    sendWindowState(mainWindow);
     setTimeout(() => applyWindowedBounds(mainWindow), 50);
   });
   mainWindow.on('enter-html-full-screen', () => {

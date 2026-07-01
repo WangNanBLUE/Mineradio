@@ -25,6 +25,14 @@ contextBridge.exposeInMainWorld('desktopWindow', {
   },
   setDesktopLyricsEnabled: (enabled, payload) => ipcRenderer.invoke('mineradio-desktop-lyrics-set-enabled', !!enabled, payload || {}),
   updateDesktopLyrics: (payload) => ipcRenderer.invoke('mineradio-desktop-lyrics-update', payload || {}),
+  setMenuBarLyricsEnabled: (enabled, payload) => ipcRenderer.invoke('mineradio-menu-bar-lyrics-set-enabled', !!enabled, payload || {}),
+  updateMenuBarLyrics: (payload) => ipcRenderer.invoke('mineradio-menu-bar-lyrics-update', payload || {}),
+  onMenuBarLyricsEnabledState: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, payload) => callback(payload || {});
+    ipcRenderer.on('mineradio-menu-bar-lyrics-enabled-state', listener);
+    return () => ipcRenderer.removeListener('mineradio-menu-bar-lyrics-enabled-state', listener);
+  },
   onDesktopLyricsLockState: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, payload) => callback(payload || {});

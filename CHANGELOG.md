@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.0
+
+- 新增 macOS 原生适配：支持 macOS 打包命令、原生全屏、窗口控制与平台差异处理，减少 Windows 专用逻辑在 macOS 下导致的不可用问题。
+- 新增 macOS 顶部菜单栏歌词独立开关，可在系统菜单栏显示当前歌词，并提供上一首、播放/暂停、下一首的原生状态栏快捷控制。
+- 重构前端工程结构：将原本集中在 `public/index.html` 的样式、播放逻辑、AutoMix 与 BeatMap 分析拆分为独立模块，便于继续维护和调试。
+- 升级 AutoMix：支持双音频重叠播放、结构化尾段检测、低能量尾段提前进入、下一首预分析准备、连续重触发保护和更完整的运行日志。
+- 优化 AutoMix 过渡听感：补偿歌曲自带渐入渐出，避免下一首从中段开始播放，改为两首真正重叠混音后自然切换。
+- 优化粒子与 3D 视觉性能：降低高负载场景下的重复计算、无效渲染和资源占用，减少播放时卡顿。
+- 修复启动失败和 AutoMix 异常路径缺少日志的问题，便于定位切歌不播放、降级路径和音频准备失败。
+
 ## v1.1.1
 
 - P0 installer safety fix: installation now defaults to the first available non-C drive from `D:\Mineradio` through `Z:\Mineradio`; it falls back to `C:\Mineradio` only when no D-Z drive exists.
