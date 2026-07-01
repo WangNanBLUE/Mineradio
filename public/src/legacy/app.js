@@ -3064,6 +3064,26 @@ function applyCoverParticleResolution(value, opts) {
   if (opts.reload !== false) scheduleCoverResolutionReload();
 }
 
+var coverParticleResolutionApplyTimer = 0;
+function scheduleCoverParticleResolution(value, opts) {
+  opts = opts || {};
+  fx.coverResolution = normalizeCoverResolution(value);
+  if (coverParticleResolutionApplyTimer) clearTimeout(coverParticleResolutionApplyTimer);
+  coverParticleResolutionApplyTimer = setTimeout(function(){
+    coverParticleResolutionApplyTimer = 0;
+    applyCoverParticleResolution(fx.coverResolution, opts);
+  }, opts.delay == null ? 180 : opts.delay);
+}
+
+var shelfThemeRefreshFrame = 0;
+function scheduleShelfThemeRefresh() {
+  if (!shelfManager || !shelfManager.refreshTheme || shelfThemeRefreshFrame) return;
+  shelfThemeRefreshFrame = requestAnimationFrame(function(){
+    shelfThemeRefreshFrame = 0;
+    if (shelfManager && shelfManager.refreshTheme) shelfManager.refreshTheme();
+  });
+}
+
 function scheduleCoverResolutionReload() {
   if (!currentCoverSource || !currentCoverSource.src) return;
   if (coverResolutionReloadTimer) clearTimeout(coverResolutionReloadTimer);
@@ -4939,6 +4959,10 @@ function readSavedLyricLayout() {
   }
 }
 function saveLyricLayout() {
+  if (saveLyricLayout._timer) {
+    clearTimeout(saveLyricLayout._timer);
+    saveLyricLayout._timer = 0;
+  }
   try {
     var presetForSave = startupVisualPreviewActive && !playing && currentIdx < 0
       ? playbackVisualPreset
@@ -5025,6 +5049,13 @@ function saveLyricLayout() {
       cam: /^(off|gesture)$/.test(String(fx.cam || '')) ? fx.cam : fxDefaults.cam
     }));
   } catch (e) {}
+}
+function scheduleLyricLayoutSave(delay) {
+  if (saveLyricLayout._timer) clearTimeout(saveLyricLayout._timer);
+  saveLyricLayout._timer = setTimeout(function(){
+    saveLyricLayout._timer = 0;
+    saveLyricLayout();
+  }, delay == null ? 260 : delay);
 }
 function normalizeHexColor(value, fallback) {
   var hex = String(value || '').trim();
@@ -16974,7 +17005,8 @@ function updateHomeAccentControls() {
 function setHomeAccentColor(color, silent) {
   fx.homeAccentColor = normalizeHexColor(color || '#00f5d4');
   updateHomeAccentControls();
-  saveLyricLayout();
+  if (silent) scheduleLyricLayoutSave();
+  else saveLyricLayout();
   if (!silent) showToast('Home 填充: ' + fx.homeAccentColor.toUpperCase());
 }
 function resetHomeAccentColor() {
@@ -17007,7 +17039,8 @@ function updateIconAccentControls() {
 function setHomeIconColor(color, silent) {
   fx.homeIconColor = normalizeHexColor(color || fxDefaults.homeIconColor || '#f4d28a', '#f4d28a');
   updateIconAccentControls();
-  saveLyricLayout();
+  if (silent) scheduleLyricLayoutSave();
+  else saveLyricLayout();
   if (!silent) showToast('主页图标: ' + fx.homeIconColor.toUpperCase());
 }
 function resetHomeIconColor() {
@@ -17016,7 +17049,8 @@ function resetHomeIconColor() {
 function setVisualIconColor(color, silent) {
   fx.visualIconColor = normalizeHexColor(color || fxDefaults.visualIconColor || '#7fd8ff', '#7fd8ff');
   updateIconAccentControls();
-  saveLyricLayout();
+  if (silent) scheduleLyricLayoutSave();
+  else saveLyricLayout();
   if (!silent) showToast('视觉图标: ' + fx.visualIconColor.toUpperCase());
 }
 function resetVisualIconColor() {
@@ -17098,7 +17132,8 @@ function setCustomBackgroundColor(color, silent, customFlag) {
   fx.backgroundColorMode = customFlag === false ? 'cover' : 'custom';
   fx.backgroundColorCustom = customFlag !== false;
   updateCustomBackgroundControls();
-  saveLyricLayout();
+  if (silent) scheduleLyricLayoutSave();
+  else saveLyricLayout();
   if (!silent) showToast('背景颜色: ' + fx.backgroundColor.toUpperCase());
 }
 function setCustomBackgroundCoverMode(silent) {
@@ -17220,8 +17255,12 @@ function updateUiAccentControls() {
 function setUiAccentColor(color, silent) {
   fx.uiAccentColor = normalizeHexColor(color || '#00f5d4', '#00f5d4');
   updateUiAccentControls();
-  if (shelfManager && shelfManager.refreshTheme) shelfManager.refreshTheme();
-  saveLyricLayout();
+  if (shelfManager && shelfManager.refreshTheme) {
+    if (silent) scheduleShelfThemeRefresh();
+    else shelfManager.refreshTheme();
+  }
+  if (silent) scheduleLyricLayoutSave();
+  else saveLyricLayout();
   if (!silent) showToast('界面高亮: ' + fx.uiAccentColor.toUpperCase());
 }
 function resetUiAccentColor() {
@@ -17257,7 +17296,8 @@ function setVisualTintCustom(color, silent) {
   fx.visualTintColor = normalizeHexColor(color || '#9db8cf');
   updateVisualTintControls();
   syncFxUniforms();
-  saveLyricLayout();
+  if (silent) scheduleLyricLayoutSave();
+  else saveLyricLayout();
   if (!silent) showToast('视觉主色: ' + fx.visualTintColor.toUpperCase());
 }
 var coverColorPickerState = { target: 'visualTint', canvas: null };
@@ -17414,8 +17454,13 @@ function setLyricGlowCustom(color, silent) {
   fx.lyricGlowColor = normalizeHexColor(color || '#9db8cf');
   setStageLyricPalette(fx.lyricColorMode === 'custom' ? lyricPaletteFromHex(fx.lyricColor) : (stageLyrics.coverPalette || stageLyrics.palette));
   updateLyricGlowControls();
-  saveLyricLayout();
-  pushDesktopLyricsState(true);
+  if (silent) {
+    scheduleLyricLayoutSave();
+    scheduleDesktopLyricsStatePush(true);
+  } else {
+    saveLyricLayout();
+    pushDesktopLyricsState(true);
+  }
   if (!silent) showToast('溢光颜色: ' + fx.lyricGlowColor.toUpperCase());
 }
 function setLyricColorAuto() {
@@ -17435,8 +17480,13 @@ function setLyricColorCustom(color, silent) {
   updateLyricColorControls();
   updateLyricHighlightControls();
   updateLyricGlowControls();
-  saveLyricLayout();
-  pushDesktopLyricsState(true);
+  if (silent) {
+    scheduleLyricLayoutSave();
+    scheduleDesktopLyricsStatePush(true);
+  } else {
+    saveLyricLayout();
+    pushDesktopLyricsState(true);
+  }
   if (!silent) showToast('歌词颜色: ' + fx.lyricColor.toUpperCase());
 }
 function setLyricColorPreset(i) {
@@ -17459,8 +17509,13 @@ function setLyricHighlightCustom(color, silent) {
   setStageLyricPalette(fx.lyricColorMode === 'custom' ? lyricPaletteFromHex(fx.lyricColor) : (stageLyrics.coverPalette || stageLyrics.palette));
   updateLyricHighlightControls();
   updateLyricGlowControls();
-  saveLyricLayout();
-  pushDesktopLyricsState(true);
+  if (silent) {
+    scheduleLyricLayoutSave();
+    scheduleDesktopLyricsStatePush(true);
+  } else {
+    saveLyricLayout();
+    pushDesktopLyricsState(true);
+  }
   if (!silent) showToast('高亮颜色: ' + fx.lyricHighlightColor.toUpperCase());
 }
 
@@ -18432,12 +18487,20 @@ function bindFxPanel() {
     var el = document.getElementById(pair[0]);
     if (!el) return;
     ensureFxSliderResetButton(pair[0], pair[1]);
+    function commitFxSliderChange() {
+      if (pair[1] === 'coverResolution') applyCoverParticleResolution(fx.coverResolution, { reload: true });
+      if (/^shelf(Size|OffsetX|OffsetY|OffsetZ|AngleY|Opacity|BgOpacity)$/.test(pair[1]) && shelfManager && shelfManager.refreshTheme) shelfManager.refreshTheme();
+      if (pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight' || pair[1] === 'lyricScale' || pair[1] === 'lyricGlowStrength') pushDesktopLyricsState(true);
+      if (/^(desktopLyricsSize|desktopLyricsOpacity|desktopLyricsY)$/.test(pair[1])) pushDesktopLyricsState(true);
+      if (pair[1] === 'wallpaperOpacity') pushWallpaperState(true);
+      saveLyricLayout();
+    }
     el.addEventListener('input', function(){
       fx[pair[1]] = parseFloat(el.value);
       var out = el.parentElement.querySelector('output');
       if (pair[1] === 'coverResolution') {
         fx.coverResolution = normalizeCoverResolution(fx.coverResolution);
-        applyCoverParticleResolution(fx.coverResolution, { reload: true });
+        scheduleCoverParticleResolution(fx.coverResolution, { reload: true });
       }
       if (pair[1] === 'lyricWeight') fx.lyricWeight = Math.round(clampRange(fx.lyricWeight, 500, 900) / 50) * 50;
       if (pair[1] === 'backgroundOpacity') {
@@ -18469,13 +18532,15 @@ function bindFxPanel() {
         ? coverParticleCountLabel(fx.coverResolution)
         : (pair[1] === 'lyricWeight' || pair[1] === 'controlGlassChromaticOffset' || pair[1] === 'lyricTiltX' || pair[1] === 'lyricTiltY' || pair[1] === 'shelfAngleY' ? String(Math.round(fx[pair[1]])) : Number(el.value).toFixed(pair[1] === 'lyricLetterSpacing' ? 3 : 2));
       syncFxUniforms();
-      if (/^shelf(Size|OffsetX|OffsetY|OffsetZ|AngleY|Opacity|BgOpacity)$/.test(pair[1]) && shelfManager && shelfManager.refreshTheme) shelfManager.refreshTheme();
+      if (/^shelf(Size|OffsetX|OffsetY|OffsetZ|AngleY|Opacity|BgOpacity)$/.test(pair[1])) scheduleShelfThemeRefresh();
       if (pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight') refreshCurrentLyricStyle();
-      if (pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight' || pair[1] === 'lyricScale' || pair[1] === 'lyricGlowStrength') pushDesktopLyricsState(true);
-      if (/^(desktopLyricsSize|desktopLyricsOpacity|desktopLyricsY)$/.test(pair[1])) pushDesktopLyricsState(true);
-      if (pair[1] === 'wallpaperOpacity') pushWallpaperState(true);
-      saveLyricLayout();
+      if (pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight' || pair[1] === 'lyricScale' || pair[1] === 'lyricGlowStrength') scheduleDesktopLyricsStatePush(true);
+      if (/^(desktopLyricsSize|desktopLyricsOpacity|desktopLyricsY)$/.test(pair[1])) scheduleDesktopLyricsStatePush(true);
+      if (pair[1] === 'wallpaperOpacity') scheduleWallpaperStatePush(true);
+      scheduleLyricLayoutSave();
     });
+    el.addEventListener('change', commitFxSliderChange);
+    el.addEventListener('pointerup', commitFxSliderChange);
   });
   var lyricPicker = document.getElementById('lyric-color-picker');
   if (lyricPicker) {
@@ -18798,8 +18863,14 @@ function setShelfPresence(mode) {
 }
 function setShelfAccentColor(color, silent) {
   fx.shelfAccentColor = normalizeHexColor(color || fxDefaults.shelfAccentColor, fxDefaults.shelfAccentColor);
-  refreshShelfVisuals('color');
-  saveLyricLayout();
+  if (silent) {
+    updateShelfControlUi();
+    scheduleShelfThemeRefresh();
+    scheduleLyricLayoutSave();
+  } else {
+    refreshShelfVisuals('color');
+    saveLyricLayout();
+  }
   if (!silent) showToast('歌单架颜色: ' + fx.shelfAccentColor.toUpperCase());
 }
 function resetShelfAccentColor() {
@@ -19827,6 +19898,7 @@ async function openNeteaseWebLogin() {
   if (statusEl) { statusEl.textContent = '已打开网易云窗口，请在官方页面扫码登录…'; statusEl.className = 'preview'; }
   try {
     var result = await api.openNeteaseMusicLogin();
+    console.log('[Login] Netease official login result:', result);
     if (!result || !result.ok || !result.cookie) {
       throw new Error((result && (result.message || result.error)) || '网易云登录未完成');
     }
@@ -19850,7 +19922,9 @@ async function openNeteaseWebLogin() {
   } catch (e) {
     neteaseWebLoginBusy = false;
     updateLoginProviderUi();
-    if (statusEl) { statusEl.textContent = e && e.message ? e.message : '网易云登录失败'; statusEl.className = 'fail'; }
+    console.warn('[Login] Netease official login failed:', e);
+    var neMessage = e && e.message ? e.message : (typeof e === 'string' ? e : '网易云登录失败');
+    if (statusEl) { statusEl.textContent = neMessage || '网易云登录失败'; statusEl.className = 'fail'; }
   } finally {
     if (neteaseWebLoginBusy) {
       neteaseWebLoginBusy = false;
@@ -22417,6 +22491,8 @@ var desktopOverlayPushState = {
   lyricsAt: 0,
   menuBarAt: 0,
   wallpaperAt: 0,
+  lyricsTimer: 0,
+  wallpaperTimer: 0,
   lastLyricsKey: '',
   lastMenuBarKey: '',
   lastLyricsBeatKey: '',
@@ -22620,6 +22696,13 @@ function pushDesktopLyricsState(force) {
   desktopOverlayPushState.lastLyricsKey = key;
   api.updateDesktopLyrics(payload).catch(function(e){ console.warn('desktop lyrics update failed:', e); });
 }
+function scheduleDesktopLyricsStatePush(force) {
+  if (desktopOverlayPushState.lyricsTimer) clearTimeout(desktopOverlayPushState.lyricsTimer);
+  desktopOverlayPushState.lyricsTimer = setTimeout(function(){
+    desktopOverlayPushState.lyricsTimer = 0;
+    pushDesktopLyricsState(!!force);
+  }, force ? 90 : desktopLyricsPushInterval());
+}
 function pushMenuBarLyricsState(force) {
   var api = getDesktopWindowApi();
   if (!api || typeof api.updateMenuBarLyrics !== 'function') {
@@ -22673,6 +22756,13 @@ function pushWallpaperState(force) {
   desktopOverlayPushState.wallpaperAt = now;
   desktopOverlayPushState.lastWallpaperKey = key;
   api.updateWallpaperMode(payload).catch(function(e){ console.warn('wallpaper update failed:', e); });
+}
+function scheduleWallpaperStatePush(force) {
+  if (desktopOverlayPushState.wallpaperTimer) clearTimeout(desktopOverlayPushState.wallpaperTimer);
+  desktopOverlayPushState.wallpaperTimer = setTimeout(function(){
+    desktopOverlayPushState.wallpaperTimer = 0;
+    pushWallpaperState(!!force);
+  }, force ? 120 : 260);
 }
 function applyWallpaperModeState(force) {
   var api = getDesktopWindowApi();

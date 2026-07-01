@@ -1,0 +1,26 @@
+[[permission]]
+identifier = "mineradio-commands"
+description = "Allows the Mineradio frontend bridge to call application commands implemented by this Tauri shell."
+commands.allow = [
+  "open_external",
+  "open_update_installer",
+  "restart_app",
+  "server_status",
+  "export_json_file",
+  "import_json_file",
+  "configure_global_hotkeys",
+  "set_desktop_lyrics_enabled",
+  "update_desktop_lyrics",
+  "set_desktop_lyrics_lock_state",
+  "set_desktop_lyrics_pointer_capture",
+  "set_desktop_lyrics_hot_bounds",
+  "move_desktop_lyrics_by",
+  "desktop_lyrics_noop",
+  "set_wallpaper_mode",
+  "update_wallpaper_mode",
+  "set_menu_bar_lyrics_enabled",
+  "update_menu_bar_lyrics",
+  "open_music_login",
+  "poll_music_login",
+  "clear_music_login",
+]

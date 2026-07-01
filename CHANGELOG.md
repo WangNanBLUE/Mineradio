@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.3.0
+
+- 启动 Tauri 换壳迁移：保留现有 Web UI 与本地 Node API 服务，新增 Tauri v2 桌面壳、Rust 主进程、Tauri bridge 和 macOS DMG 构建链路。
+- 新增 Tauri macOS 打包命令：`npm run tauri:build:mac` 会生成 Tauri DMG，并输出 `latest-mac.yml` 与 mac SHA256SUMS，便于后续 GitHub Release 发布。
+- Tauri 包内集成过渡期 Node runtime，并裁剪运行依赖，只打包 `server.js` / `dj-analyzer.js` 所需模块，避免依赖用户本机安装 Node。
+- Tauri 重建原桌面能力：窗口控制、macOS 原生全屏、单实例唤起、显示器状态、JSON 导入导出、全局快捷键、更新安装包打开和外部链接打开。
+- Tauri 重建桌面歌词、壁纸模式和 macOS 顶部菜单栏歌词：支持 overlay 状态同步、鼠标穿透/拖拽、上一首、播放/暂停、下一首等基础控制。
+- Tauri 重建网易云音乐与 QQ 音乐登录窗口：使用独立 WebView 会话、原生 Cookie 读取和播放票据 warmup，继续复用现有登录流程。
+- 将 Tauri 设为默认主线：`npm start`、`npm run build`、`npm run build:mac` 默认走 Tauri。
+- 完全移除 Electron 运行入口和旧打包链路：删除 `desktop/`、Electron 依赖、electron-builder 配置、Electron 打包脚本和 Electron 专用安装器资源。
+- 迁移文档新增 `docs/TAURI_MIGRATION.md`，记录当前 Tauri 已完成项、验证命令、包体大小和剩余缺口。
+- 已知限制：Tauri 版本仍处于迁移预览阶段，签名/公证、GitHub Release 发布策略、Windows WorkerW 壁纸精确挂载、多屏实机验证和长期 sidecar/Rust API 取舍仍需继续收口。
+
 ## v1.2.0
 
 - 新增 macOS 原生适配：支持 macOS 打包命令、原生全屏、窗口控制与平台差异处理，减少 Windows 专用逻辑在 macOS 下导致的不可用问题。

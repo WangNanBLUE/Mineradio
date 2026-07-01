@@ -1,0 +1,67 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mineradio",
+  "version": "1.3.0",
+  "identifier": "com.mineradio.desktop",
+  "build": {
+    "beforeDevCommand": {
+      "script": "node scripts/tauri-dev-server.js",
+      "cwd": "..",
+      "wait": true
+    },
+    "beforeBuildCommand": {
+      "script": "node scripts/prepare-tauri-resources.js",
+      "cwd": ".."
+    },
+    "devUrl": "http://127.0.0.1:3000",
+    "frontendDist": "../public"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Mineradio",
+        "url": "http://127.0.0.1:3000",
+        "width": 1280,
+        "height": 720,
+        "minWidth": 960,
+        "minHeight": 540,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true,
+        "decorations": false,
+        "transparent": true
+      }
+    ],
+    "security": {
+      "csp": null,
+      "capabilities": [
+        "main"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "category": "Music",
+    "shortDescription": "沉浸式音乐播放器",
+    "longDescription": "沉浸式音乐播放器，融合天气电台、歌词舞台、粒子视觉和 3D 歌单架。",
+    "icon": [
+      "../build/icon.png",
+      "../build/icon.ico"
+    ],
+    "resources": {
+      "../public": "public",
+      "resources/node": "node",
+      "resources/node_modules": "node_modules",
+      "resources/package.json": "package.json",
+      "../server.js": "server.js",
+      "../dj-analyzer.js": "dj-analyzer.js"
+    }
+  }
+}

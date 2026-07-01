@@ -2,7 +2,7 @@
 
 ![Mineradio 暗场启动页](./docs/assets/readme/cinema-beat-smoke.png)
 
-Mineradio 是一款 Windows 桌面沉浸式音乐播放器，把天气电台、搜索播放、歌词舞台、粒子视觉和 3D 歌单架组合成一个更接近现场感的私人音乐空间。
+Mineradio 是一款桌面沉浸式音乐播放器，把天气电台、搜索播放、歌词舞台、粒子视觉和 3D 歌单架组合成一个更接近现场感的私人音乐空间。
 
 ## 立即下载 Windows 安装包
 
@@ -17,7 +17,7 @@ Mineradio 是一款 Windows 桌面沉浸式音乐播放器，把天气电台、�
 
 ## 下载或安装被拦截怎么办
 
-小众 Electron 桌面软件、未签名安装包有时会被浏览器、Windows Defender 或 SmartScreen 提示风险。请先确认安装包来自上面的蓝奏云或 GitHub Release 官方入口，文件名是 `Mineradio-1.1.1-Setup.exe`。
+小众桌面软件、未签名安装包有时会被浏览器、Windows Defender 或 SmartScreen 提示风险。请先确认安装包来自上面的蓝奏云或 GitHub Release 官方入口，文件名是 `Mineradio-1.1.1-Setup.exe`。
 
 1. 浏览器下载栏提示风险时，打开下载列表，点这条下载右侧的 `...` 三个点，选择 `保留` / `仍要保留` / `显示更多` 后继续保留。
 2. Windows SmartScreen 弹出蓝色拦截窗口时，点 `更多信息`，再点 `仍要运行`。
@@ -25,19 +25,13 @@ Mineradio 是一款 Windows 桌面沉浸式音乐播放器，把天气电台、�
 
 ## 作者支持
 
-如果 Mineradio 陪你多听了一首歌，也欢迎请作者一杯咖啡。
-
-[查看完整支持页](./docs/SUPPORT.md)
-
-![Mineradio 作者支持渠道](./docs/assets/support/mineradio-author-support-poster.png)
-
-1.1.1 的核心目标是把 Mineradio 重新整理成一份可公开下载的纯净安装版：默认视觉参数来自内置「默认测试」用户存档，首次启动就进入统一的视觉手感；3D 歌单架、歌词层级、用户存档和后台性能策略都在同一轮里收口。
-
 ## 当前版本
 
-当前版本：`1.1.1`
+当前源码版本：`1.3.0`
 
-状态：1.1.1 纯净安装发布版。
+稳定公开安装版：`1.1.1`
+
+当前开发状态：`1.3.0` 已将 Tauri 设为默认桌面壳，并移除 Electron 运行入口和旧打包链路。Tauri 版本包含 macOS 壳、DMG 构建链路、桌面歌词/壁纸/顶部菜单栏歌词桥接、全局快捷键、登录窗口和更新安装包打开能力。签名、公证、GitHub Release 发布策略和多屏实机验证仍在收口中。
 
 > 安全提示：`v1.0.10` 及更早旧安装包不再建议继续安装或传播，请先隔离旧安装包。请使用本页提供的 `Mineradio-1.1.1-Setup.exe` 进行纯净安装。
 
@@ -59,7 +53,7 @@ Mineradio 是一款 Windows 桌面沉浸式音乐播放器，把天气电台、�
 
 ## 使用说明
 
-Windows 用户可以在 GitHub Releases 中下载安装包。
+Windows 用户可以在 GitHub Releases 中下载安装包。普通用户仍建议使用上方 `v1.1.1` 稳定安装包。
 
 正式分发以 `Mineradio-1.1.1-Setup.exe` 为准，不建议直接下载 `win-unpacked` 目录作为正式分发包。安装包会创建桌面快捷方式；直接运行打包版 `Mineradio.exe` 时，应用也会在首次启动时补创建桌面快捷方式。
 
@@ -70,10 +64,27 @@ Windows 用户可以在 GitHub Releases 中下载安装包。
 ```bash
 npm install
 npm start
-npm run build:win
+npm run build:mac
 ```
 
-桌面版入口由 Electron 主进程加载本地服务。`npm run build:win` 会生成 Windows NSIS 安装包，产物位于 `dist/`。
+默认开发入口已切到 Tauri。`npm start` 会启动 Tauri dev shell，`npm run build:mac` 会生成 Tauri DMG，产物位于 `dist/`。
+
+### Tauri 迁移预览
+
+`v1.3.0` 分支已将 Tauri 设为默认桌面壳。当前仍复用现有 Web UI 和本地 Node API 服务，Electron 运行入口和旧打包链路已移除。
+
+```bash
+npm run tauri:dev
+npm run tauri:build:mac
+```
+
+`npm run tauri:build:mac` 会生成 Tauri DMG，并在 `dist/` 输出：
+
+- `Mineradio-1.3.0-arm64.dmg`
+- `latest-mac.yml`
+- `Mineradio-1.3.0-mac-SHA256SUMS.txt`
+
+更多迁移状态见 [docs/TAURI_MIGRATION.md](./docs/TAURI_MIGRATION.md)。
 
 ## 更新机制
 
