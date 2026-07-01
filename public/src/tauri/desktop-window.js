@@ -36,6 +36,69 @@
     return invoke(command, payload || {});
   }
 
+  function isMacPlatform() {
+    var platform = navigator && (navigator.userAgentData && navigator.userAgentData.platform || navigator.platform || navigator.userAgent || '');
+    return /mac/i.test(String(platform));
+  }
+
+  function compactMenuBarText(payload) {
+    payload = payload || {};
+    var text = String(payload.text || '').replace(/\s+/g, ' ').trim();
+    var title = String(payload.title || 'Mineradio').replace(/\s+/g, ' ').trim();
+    var artist = String(payload.artist || '').replace(/\s+/g, ' ').trim();
+    var raw = text || (artist ? title + ' - ' + artist : title) || 'Mineradio';
+    var chars = Array.from(raw);
+    return chars.length > 26 ? chars.slice(0, 26).join('') + '…' : raw;
+  }
+
+  function cssColor(value, fallback) {
+    var raw = String(value || '').trim();
+    return raw || fallback;
+  }
+
+  function withMacMenuBarGradientIcon(payload) {
+    payload = Object.assign({}, payload || {});
+    if (!payload.enabled || !isMacPlatform()) return payload;
+    try {
+      var text = compactMenuBarText(payload);
+      if (!text) return payload;
+      var colors = payload.colors || {};
+      var canvas = document.createElement('canvas');
+      var context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) return payload;
+      var font = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif';
+      var fontSize = 28;
+      var padX = 9;
+      var height = 34;
+      context.font = '700 ' + fontSize + 'px ' + font;
+      var width = Math.max(48, Math.min(360, Math.ceil(context.measureText(text).width + padX * 2)));
+      canvas.width = width;
+      canvas.height = height;
+      context.clearRect(0, 0, width, height);
+      context.font = '700 ' + fontSize + 'px ' + font;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      var gradient = context.createLinearGradient(0, 0, width, 0);
+      gradient.addColorStop(0, cssColor(colors.primary, '#d6f8ff'));
+      gradient.addColorStop(0.5, cssColor(colors.highlight, '#fff0b8'));
+      gradient.addColorStop(1, cssColor(colors.secondary || colors.glow, '#9cffdf'));
+      context.shadowColor = cssColor(colors.glow, 'rgba(156,255,223,0.48)');
+      context.shadowBlur = 4;
+      context.fillStyle = gradient;
+      context.fillText(text, width / 2, height / 2 + 0.5);
+      context.shadowBlur = 0;
+      var image = context.getImageData(0, 0, width, height);
+      payload.gradientIcon = {
+        width: width,
+        height: height,
+        rgba: Array.from(image.data)
+      };
+    } catch (error) {
+      console.warn('[MenuBarLyrics] gradient icon render failed:', error);
+    }
+    return payload;
+  }
+
   function physicalSize(width, height) {
     if (typeof tauriWindowApi.PhysicalSize === 'function') return new tauriWindowApi.PhysicalSize(width, height);
     if (typeof tauriDpiApi.PhysicalSize === 'function') return new tauriDpiApi.PhysicalSize(width, height);
@@ -445,10 +508,10 @@
       return invokeOk('update_desktop_lyrics', { payload: payload || {} });
     },
     setMenuBarLyricsEnabled: function(enabled, payload){
-      return invokeOk('set_menu_bar_lyrics_enabled', { enabled: !!enabled, payload: payload || {} });
+      return invokeOk('set_menu_bar_lyrics_enabled', { enabled: !!enabled, payload: withMacMenuBarGradientIcon(payload || {}) });
     },
     updateMenuBarLyrics: function(payload){
-      return invokeOk('update_menu_bar_lyrics', { payload: payload || {} });
+      return invokeOk('update_menu_bar_lyrics', { payload: withMacMenuBarGradientIcon(payload || {}) });
     },
     setWallpaperMode: function(enabled, payload){
       return invokeOk('set_wallpaper_mode', { enabled: !!enabled, payload: payload || {} });

@@ -7,6 +7,7 @@
 - Tauri 包内集成过渡期 Node runtime，并裁剪运行依赖，只打包 `server.js` / `dj-analyzer.js` 所需模块，避免依赖用户本机安装 Node。
 - Tauri 重建原桌面能力：窗口控制、macOS 原生全屏、单实例唤起、显示器状态、JSON 导入导出、全局快捷键、更新安装包打开和外部链接打开。
 - Tauri 重建桌面歌词、壁纸模式和 macOS 顶部菜单栏歌词：支持 overlay 状态同步、鼠标穿透/拖拽、上一首、播放/暂停、下一首等基础控制。
+- macOS 顶部菜单栏歌词新增渐变文字显示；非 macOS 平台继续使用普通 tray 文本。
 - Tauri 重建网易云音乐与 QQ 音乐登录窗口：使用独立 WebView 会话、原生 Cookie 读取和播放票据 warmup，继续复用现有登录流程。
 - 将 Tauri 设为默认主线：`npm start`、`npm run build`、`npm run build:mac` 默认走 Tauri。
 - 完全移除 Electron 运行入口和旧打包链路：删除 `desktop/`、Electron 依赖、electron-builder 配置、Electron 打包脚本和 Electron 专用安装器资源。

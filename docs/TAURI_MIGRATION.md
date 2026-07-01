@@ -99,6 +99,6 @@ The current debug macOS `.app` is about 189 MB after bundling the transitional N
 - Global hotkeys need broader real-device coverage for system-reserved combinations and media keys, but the app-level Tauri registration path is in place.
 - Tauri desktop lyrics now apply the same locked/pass-through and pointer-capture rules as Electron for normal mouse handling, but still need exact Windows middle-button lock toggling parity.
 - Tauri wallpaper mode is only a basic always-on-bottom/primary-display overlay. It is not yet exact Windows WorkerW parity and does not yet implement multi-display wallpaper placement.
-- Tauri menu bar lyrics use separate tray title items like the Electron implementation; hover-only reveal behavior depends on macOS menu bar/tray behavior and still needs real UI polish.
+- Tauri menu bar lyrics use separate tray items for text and controls. On macOS the lyric text can be rendered as a gradient tray image; non-macOS keeps the plain tray title fallback.
 - Tauri fullscreen bridge is implemented with display metadata, but should still be manually checked across multiple displays and with macOS Spaces animation settings before release.
 - Electron publishing and runtime source have been removed. Tauri Windows packaging and update path still need Windows-side validation before public Windows release.

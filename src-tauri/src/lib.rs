@@ -12,8 +12,8 @@ use std::{
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::{Cookie, NewWindowResponse};
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, PhysicalSize, State, Url,
-    WebviewUrl, WebviewWindowBuilder,
+    image::Image, AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, PhysicalSize,
+    State, Url, WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -1367,6 +1367,32 @@ fn menu_bar_lyrics_title(payload: &Value) -> String {
     }
 }
 
+fn menu_bar_lyrics_gradient_icon(payload: &Value) -> Option<Image<'static>> {
+    let icon = payload.get("gradientIcon")?;
+    let width = icon.get("width")?.as_u64()?;
+    let height = icon.get("height")?.as_u64()?;
+    if !(1..=480).contains(&width) || !(1..=80).contains(&height) {
+        return None;
+    }
+    let expected = width.checked_mul(height)?.checked_mul(4)? as usize;
+    if expected > 480 * 80 * 4 {
+        return None;
+    }
+    let source = icon.get("rgba")?.as_array()?;
+    if source.len() != expected {
+        return None;
+    }
+    let mut rgba = Vec::with_capacity(expected);
+    for value in source {
+        let byte = value.as_u64()?;
+        if byte > 255 {
+            return None;
+        }
+        rgba.push(byte as u8);
+    }
+    Some(Image::new_owned(rgba, width as u32, height as u32))
+}
+
 fn emit_renderer_action(app: &AppHandle, action: &str) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.emit(
@@ -1491,6 +1517,20 @@ fn ensure_menu_bar_lyrics(
         trays.last_title = title.clone();
     }
     if let Some(tray) = &trays.text {
+        #[cfg(target_os = "macos")]
+        if let Some(icon) = menu_bar_lyrics_gradient_icon(payload) {
+            let _ = tray.set_title(None::<String>);
+            let _ = tray.set_icon(Some(icon));
+            let _ = tray.set_icon_as_template(false);
+            let _ = tray.set_tooltip(Some(title.as_str()));
+            trays.last_title = title;
+        } else {
+            let _ = tray.set_icon(None);
+            let _ = tray.set_title(Some(title.clone()));
+            let _ = tray.set_tooltip(Some("Mineradio 顶部菜单栏歌词"));
+            trays.last_title = title;
+        }
+        #[cfg(not(target_os = "macos"))]
         if trays.last_title != title {
             let _ = tray.set_title(Some(title.clone()));
             let _ = tray.set_tooltip(Some("Mineradio 顶部菜单栏歌词"));

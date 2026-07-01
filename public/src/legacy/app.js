@@ -553,7 +553,7 @@ var fxDefaults = {
   backgroundImage: '',
   backgroundMedia: null,
   desktopLyrics: false,
-  menuBarLyrics: false,
+  menuBarLyrics: true,
   desktopLyricsSize: 1.0,
   desktopLyricsOpacity: 0.92,
   desktopLyricsY: 0.76,
@@ -643,7 +643,7 @@ var PACKAGED_DEFAULT_FX_SNAPSHOT = Object.freeze({
   lyricGlowBeat: true,
   lyricGlowParticles: false,
   desktopLyrics: false,
-  menuBarLyrics: false,
+  menuBarLyrics: true,
   desktopLyricsSize: 1,
   desktopLyricsOpacity: 0.92,
   desktopLyricsY: 0.76,
@@ -3084,6 +3084,37 @@ function scheduleShelfThemeRefresh() {
   });
 }
 
+var fxSliderApplyState = {
+  frame: 0,
+  needsUniforms: false,
+  needsLyricStyle: false,
+  needsDesktopLyrics: false,
+  needsWallpaper: false,
+  needsShelfTheme: false
+};
+function scheduleFxSliderApply(flags) {
+  flags = flags || {};
+  fxSliderApplyState.needsUniforms = fxSliderApplyState.needsUniforms || flags.uniforms !== false;
+  fxSliderApplyState.needsLyricStyle = fxSliderApplyState.needsLyricStyle || !!flags.lyricStyle;
+  fxSliderApplyState.needsDesktopLyrics = fxSliderApplyState.needsDesktopLyrics || !!flags.desktopLyrics;
+  fxSliderApplyState.needsWallpaper = fxSliderApplyState.needsWallpaper || !!flags.wallpaper;
+  fxSliderApplyState.needsShelfTheme = fxSliderApplyState.needsShelfTheme || !!flags.shelfTheme;
+  if (fxSliderApplyState.frame) return;
+  fxSliderApplyState.frame = requestAnimationFrame(function(){
+    fxSliderApplyState.frame = 0;
+    if (fxSliderApplyState.needsUniforms) syncFxUniforms();
+    if (fxSliderApplyState.needsShelfTheme) scheduleShelfThemeRefresh();
+    if (fxSliderApplyState.needsLyricStyle) refreshCurrentLyricStyle();
+    if (fxSliderApplyState.needsDesktopLyrics) scheduleDesktopLyricsStatePush(true);
+    if (fxSliderApplyState.needsWallpaper) scheduleWallpaperStatePush(true);
+    fxSliderApplyState.needsUniforms = false;
+    fxSliderApplyState.needsLyricStyle = false;
+    fxSliderApplyState.needsDesktopLyrics = false;
+    fxSliderApplyState.needsWallpaper = false;
+    fxSliderApplyState.needsShelfTheme = false;
+  });
+}
+
 function scheduleCoverResolutionReload() {
   if (!currentCoverSource || !currentCoverSource.src) return;
   if (coverResolutionReloadTimer) clearTimeout(coverResolutionReloadTimer);
@@ -4925,6 +4956,7 @@ function readSavedLyricLayout() {
       backgroundImage: normalizeCustomBackgroundImage(raw.backgroundImage),
       backgroundMedia: normalizeCustomBackgroundMedia(raw.backgroundMedia || raw.backgroundImage),
       desktopLyrics: raw.desktopLyrics === true,
+      menuBarLyrics: Object.prototype.hasOwnProperty.call(raw, 'menuBarLyrics') ? raw.menuBarLyrics === true : fxDefaults.menuBarLyrics,
       desktopLyricsSize: clampRange(Number(raw.desktopLyricsSize) || fxDefaults.desktopLyricsSize, 0.72, 1.55),
       desktopLyricsOpacity: clampRange(raw.desktopLyricsOpacity == null ? fxDefaults.desktopLyricsOpacity : Number(raw.desktopLyricsOpacity), 0.28, 1),
       desktopLyricsY: clampRange(raw.desktopLyricsY == null ? fxDefaults.desktopLyricsY : Number(raw.desktopLyricsY), 0.08, 0.92),
@@ -5019,6 +5051,7 @@ function saveLyricLayout() {
       backgroundImage: normalizeCustomBackgroundImage(fx.backgroundImage),
       backgroundMedia: normalizeCustomBackgroundMedia(fx.backgroundMedia || fx.backgroundImage),
       desktopLyrics: !!fx.desktopLyrics,
+      menuBarLyrics: !!fx.menuBarLyrics,
       desktopLyricsSize: clampRange(Number(fx.desktopLyricsSize) || fxDefaults.desktopLyricsSize, 0.72, 1.55),
       desktopLyricsOpacity: clampRange(fx.desktopLyricsOpacity == null ? fxDefaults.desktopLyricsOpacity : Number(fx.desktopLyricsOpacity), 0.28, 1),
       desktopLyricsY: clampRange(fx.desktopLyricsY == null ? fxDefaults.desktopLyricsY : Number(fx.desktopLyricsY), 0.08, 0.92),
@@ -18487,12 +18520,21 @@ function bindFxPanel() {
     var el = document.getElementById(pair[0]);
     if (!el) return;
     ensureFxSliderResetButton(pair[0], pair[1]);
+    var lastCommittedValue = '';
+    var lastCommittedAt = 0;
     function commitFxSliderChange() {
+      var commitValue = String(fx[pair[1]]);
+      var commitAt = performance.now();
+      if (commitValue === lastCommittedValue && commitAt - lastCommittedAt < 120) return;
+      lastCommittedValue = commitValue;
+      lastCommittedAt = commitAt;
       if (pair[1] === 'coverResolution') applyCoverParticleResolution(fx.coverResolution, { reload: true });
-      if (/^shelf(Size|OffsetX|OffsetY|OffsetZ|AngleY|Opacity|BgOpacity)$/.test(pair[1]) && shelfManager && shelfManager.refreshTheme) shelfManager.refreshTheme();
-      if (pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight' || pair[1] === 'lyricScale' || pair[1] === 'lyricGlowStrength') pushDesktopLyricsState(true);
-      if (/^(desktopLyricsSize|desktopLyricsOpacity|desktopLyricsY)$/.test(pair[1])) pushDesktopLyricsState(true);
-      if (pair[1] === 'wallpaperOpacity') pushWallpaperState(true);
+      scheduleFxSliderApply({
+        shelfTheme: /^shelf(Size|OffsetX|OffsetY|OffsetZ|AngleY|Opacity|BgOpacity)$/.test(pair[1]),
+        lyricStyle: pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight',
+        desktopLyrics: pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight' || pair[1] === 'lyricScale' || pair[1] === 'lyricGlowStrength' || /^(desktopLyricsSize|desktopLyricsOpacity|desktopLyricsY)$/.test(pair[1]),
+        wallpaper: pair[1] === 'wallpaperOpacity'
+      });
       saveLyricLayout();
     }
     el.addEventListener('input', function(){
@@ -18531,12 +18573,12 @@ function bindFxPanel() {
       if (out) out.textContent = pair[1] === 'coverResolution'
         ? coverParticleCountLabel(fx.coverResolution)
         : (pair[1] === 'lyricWeight' || pair[1] === 'controlGlassChromaticOffset' || pair[1] === 'lyricTiltX' || pair[1] === 'lyricTiltY' || pair[1] === 'shelfAngleY' ? String(Math.round(fx[pair[1]])) : Number(el.value).toFixed(pair[1] === 'lyricLetterSpacing' ? 3 : 2));
-      syncFxUniforms();
-      if (/^shelf(Size|OffsetX|OffsetY|OffsetZ|AngleY|Opacity|BgOpacity)$/.test(pair[1])) scheduleShelfThemeRefresh();
-      if (pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight') refreshCurrentLyricStyle();
-      if (pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight' || pair[1] === 'lyricScale' || pair[1] === 'lyricGlowStrength') scheduleDesktopLyricsStatePush(true);
-      if (/^(desktopLyricsSize|desktopLyricsOpacity|desktopLyricsY)$/.test(pair[1])) scheduleDesktopLyricsStatePush(true);
-      if (pair[1] === 'wallpaperOpacity') scheduleWallpaperStatePush(true);
+      scheduleFxSliderApply({
+        shelfTheme: /^shelf(Size|OffsetX|OffsetY|OffsetZ|AngleY|Opacity|BgOpacity)$/.test(pair[1]),
+        lyricStyle: pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight',
+        desktopLyrics: pair[1] === 'lyricLetterSpacing' || pair[1] === 'lyricLineHeight' || pair[1] === 'lyricWeight' || pair[1] === 'lyricScale' || pair[1] === 'lyricGlowStrength' || /^(desktopLyricsSize|desktopLyricsOpacity|desktopLyricsY)$/.test(pair[1]),
+        wallpaper: pair[1] === 'wallpaperOpacity'
+      });
       scheduleLyricLayoutSave();
     });
     el.addEventListener('change', commitFxSliderChange);
@@ -21774,7 +21816,9 @@ function isPlaylistPanelFocusActive(inTrigger, inPanel, pp, ex, ppRect) {
   if (isSecondaryLeftDisplaySeamGuardActive() && ex < SECONDARY_PLAYLIST_SEAM_CLOSE_X) return false;
   return inTrigger || inPanel || (pp && pp.classList.contains('peek') && ex < ppRect.right + playlistPanelFocusPadding());
 }
-window.addEventListener('mousemove', function(e){
+var globalMouseMoveFrame = 0;
+var globalMouseMovePoint = null;
+function processGlobalMouseMove(e) {
   var sa = document.getElementById('search-area');
   var fp = document.getElementById('fx-panel');
   var pp = document.getElementById('playlist-panel');
@@ -21861,7 +21905,15 @@ window.addEventListener('mousemove', function(e){
     newFocus = 'shelf-stage';
   }
   setFocusZone(newFocus, newFocus === 'queue');
-});
+}
+window.addEventListener('mousemove', function(e){
+  globalMouseMovePoint = { clientX: e.clientX, clientY: e.clientY };
+  if (globalMouseMoveFrame) return;
+  globalMouseMoveFrame = requestAnimationFrame(function(){
+    globalMouseMoveFrame = 0;
+    if (globalMouseMovePoint) processGlobalMouseMove(globalMouseMovePoint);
+  });
+}, { passive: true });
 
 // ============================================================
 //  启动页 (splash) 控制
@@ -22666,7 +22718,8 @@ function menuBarLyricsPayload() {
     text: lyric.text,
     title: meta.title,
     artist: meta.artist,
-    playing: !!playing
+    playing: !!playing,
+    colors: desktopOverlayColors()
   };
 }
 function wallpaperPayload() {
@@ -22712,7 +22765,8 @@ function pushMenuBarLyricsState(force) {
   var now = performance.now();
   if (!force && now - desktopOverlayPushState.menuBarAt < 280) return;
   var payload = menuBarLyricsPayload();
-  var key = payload.enabled + '|' + payload.text + '|' + payload.title + '|' + payload.artist + '|' + payload.playing;
+  var colors = payload.colors || {};
+  var key = payload.enabled + '|' + payload.text + '|' + payload.title + '|' + payload.artist + '|' + payload.playing + '|' + colors.primary + '|' + colors.secondary + '|' + colors.highlight + '|' + colors.glow;
   if (!force && key === desktopOverlayPushState.lastMenuBarKey && now - desktopOverlayPushState.menuBarAt < 1200) return;
   desktopOverlayPushState.menuBarAt = now;
   desktopOverlayPushState.lastMenuBarKey = key;
