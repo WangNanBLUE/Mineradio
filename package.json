@@ -8,8 +8,8 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win nsis",
-    "build:win:dir": "electron-builder --win dir",
+    "build:win": "electron-builder --win nsis --x64",
+    "build:win:dir": "electron-builder --win dir --x64",
     "build:mac": "electron-builder --mac dmg --arm64",
     "build:mac:dir": "electron-builder --mac dir --arm64"
   },
@@ -21,6 +21,12 @@
       "buildResources": "build"
     },
     "afterPack": "build/after-pack.js",
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US",
+      "zh-CN",
+      "zh-TW"
+    ],
     "toolsets": {
       "winCodeSign": "1.1.0"
     },
@@ -31,6 +37,10 @@
       "server.js",
       "dj-analyzer.js",
       "package.json",
+      "!**/*.map",
+      "!**/coverage/**",
+      "!**/node_modules/NeteaseCloudMusicApi/public/**",
+      "!**/node_modules/gsap/src/**",
       "!public/index.*.html",
       "public/index.html"
     ],
@@ -38,7 +48,7 @@
     "win": {
       "executableName": "Mineradio",
       "icon": "build/icon.ico",
-      "signAndEditExecutable": false,
+      "signExecutable": false,
       "target": [
         {
           "target": "nsis",
@@ -60,6 +70,9 @@
         }
       ],
       "artifactName": "Mineradio-${version}-${arch}.${ext}"
+    },
+    "dmg": {
+      "format": "ULFO"
     },
     "nsis": {
       "oneClick": false,
