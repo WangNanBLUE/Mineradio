@@ -6,8 +6,8 @@ use std::{
     net::{TcpStream, ToSocketAddrs},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::Mutex,
-    time::Duration,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::{Cookie, NewWindowResponse};
@@ -1340,7 +1340,7 @@ fn menu_bar_lyrics_title(payload: &Value) -> String {
     let title = payload
         .get("title")
         .and_then(Value::as_str)
-        .unwrap_or("Mineradio")
+        .unwrap_or("")
         .trim();
     let artist = payload
         .get("artist")
@@ -1354,7 +1354,7 @@ fn menu_bar_lyrics_title(payload: &Value) -> String {
     } else if !title.is_empty() {
         title.to_string()
     } else {
-        "Mineradio".to_string()
+        String::new()
     };
     let compact = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     let max_chars = 26;
@@ -1411,6 +1411,7 @@ fn create_menu_bar_tray(
     action: &str,
 ) -> Result<TrayIcon, String> {
     let action = action.to_string();
+    let last_click = Arc::new(Mutex::new(Instant::now() - Duration::from_millis(500)));
     TrayIconBuilder::with_id(id)
         .title(title)
         .tooltip(title)
@@ -1418,10 +1419,20 @@ fn create_menu_bar_tray(
         .on_tray_icon_event(move |tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
+                button_state,
                 ..
             } = event
             {
+                if button_state != MouseButtonState::Up && button_state != MouseButtonState::Down {
+                    return;
+                }
+                if let Ok(mut last) = last_click.lock() {
+                    let now = Instant::now();
+                    if now.duration_since(*last) < Duration::from_millis(220) {
+                        return;
+                    }
+                    *last = now;
+                }
                 let app = tray.app_handle().clone();
                 if action == "focusMainWindow" {
                     if let Some(window) = app.get_webview_window("main") {
@@ -1511,12 +1522,13 @@ fn ensure_menu_bar_lyrics(
         trays.text = Some(create_menu_bar_tray(
             app,
             "mineradio-menu-bar-text",
-            &title,
+            if title.is_empty() { " " } else { &title },
             "focusMainWindow",
         )?);
         trays.last_title = title.clone();
     }
     if let Some(tray) = &trays.text {
+        let _ = tray.set_visible(!title.is_empty());
         #[cfg(target_os = "macos")]
         if let Some(icon) = menu_bar_lyrics_gradient_icon(payload) {
             let _ = tray.set_title(None::<String>);

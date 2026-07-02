@@ -17,7 +17,8 @@ This first slice keeps the current Mineradio web UI and Node API server intact. 
 - The Rust toolchain is installed locally and the debug macOS `.app` build has been verified.
 - The Tauri compatibility bridge exposes the current `window.desktopWindow` subset used by the web UI.
 - Tauri build now prepares a trimmed runtime resource set before bundling, copying only the Node packages required by `server.js` / `dj-analyzer.js` instead of the full development `node_modules`.
-- Tauri packages now include a transitional Node runtime at `Contents/Resources/node/bin/node`; the Rust shell prefers this bundled runtime before falling back to system Node.
+- Tauri packages now include a transitional Node runtime at `Contents/Resources/node/bin/node`; the Rust shell prefers this bundled runtime before falling back to system Node. macOS packages pin this runtime to Node v20.20.2 so the bundled Node binary stays compatible with macOS 11+ on Apple Silicon instead of inheriting the build machine's Node minimum system version.
+- The macOS release packaging script rebuilds the final DMG from a copied `.app` after full ad-hoc bundle signing, so sealed resources verify on another Mac even before Developer ID signing/notarization is added.
 - The Tauri shell now passes the same app-data cookie, QQ cookie, update, and beatmap cache paths into `server.js` that Electron used, keeping downloaded update assets under the app data `updates` directory.
 - Opening a downloaded update installer now has a native Tauri command with the same safety boundary as Electron: only existing files inside the app data `updates` directory can be opened.
 - JSON archive import/export now uses native Tauri file dialogs.

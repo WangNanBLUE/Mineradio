@@ -120,6 +120,13 @@ var activeRadioContext = null;
 var listenStatsState = loadListenStatsState();
 var listenSession = null;
 var appPerfMarks = [];
+var audioHealthState = {
+  protectionUntil: 0,
+  lastAudioTime: 0,
+  lastAudioWall: 0,
+  stallCount: 0,
+  lastLogAt: 0
+};
 function markAppPerf(name) {
   try {
     var value = performance.now();
@@ -129,17 +136,68 @@ function markAppPerf(name) {
   } catch (e) {}
 }
 markAppPerf('script-start');
+function isAudioPlaybackActive() {
+  return !!(playing && audio && !audio.paused && !audio.ended && isFinite(audio.currentTime));
+}
+function markAudioProtection(reason, holdMs) {
+  if (!isAudioPlaybackActive()) return;
+  var now = performance.now();
+  audioHealthState.protectionUntil = Math.max(audioHealthState.protectionUntil || 0, now + (holdMs || 2600));
+  if (now - (audioHealthState.lastLogAt || 0) > 2400) {
+    audioHealthState.lastLogAt = now;
+    console.warn('[MineradioAudioGlitch]', {
+      reason: reason || 'pressure',
+      guardMs: Math.round((audioHealthState.protectionUntil - now) || 0),
+      audioTime: audio && isFinite(audio.currentTime) ? Number(audio.currentTime.toFixed(3)) : 0,
+      recentTrace: (renderPerfState && renderPerfState.trace || []).slice(-5)
+    });
+  }
+}
+function isAudioProtectionActive(now) {
+  return !!(isAudioPlaybackActive() && (now || performance.now()) < (audioHealthState.protectionUntil || 0));
+}
+function sampleAudioPlaybackHealth(now, rawDt) {
+  if (!isAudioPlaybackActive()) {
+    audioHealthState.lastAudioTime = 0;
+    audioHealthState.lastAudioWall = now;
+    audioHealthState.stallCount = 0;
+    return;
+  }
+  if (rawDt > 0.085) markAudioProtection('long-frame', 2400);
+  if (!audioHealthState.lastAudioWall) {
+    audioHealthState.lastAudioWall = now;
+    audioHealthState.lastAudioTime = audio.currentTime || 0;
+    return;
+  }
+  if (now - audioHealthState.lastAudioWall < 620) return;
+  var wallDelta = (now - audioHealthState.lastAudioWall) / 1000;
+  var audioNow = audio.currentTime || 0;
+  var audioDelta = audioNow - (audioHealthState.lastAudioTime || audioNow);
+  audioHealthState.lastAudioWall = now;
+  audioHealthState.lastAudioTime = audioNow;
+  if (audio.seeking || audioDelta < 0 || wallDelta < 0.45) {
+    audioHealthState.stallCount = 0;
+    return;
+  }
+  var expected = wallDelta * Math.max(0.25, Math.min(4, audio.playbackRate || 1));
+  if (audioDelta < expected * 0.42) {
+    audioHealthState.stallCount += 1;
+    if (audioHealthState.stallCount >= 2) markAudioProtection('audio-progress-lag', 4200);
+  } else {
+    audioHealthState.stallCount = Math.max(0, audioHealthState.stallCount - 1);
+  }
+}
 function installStartupLongTaskObserver() {
   try {
     if (!('PerformanceObserver' in window)) return;
     var observer = new PerformanceObserver(function(list){
       list.getEntries().forEach(function(entry){
-        if (entry.startTime > 15000) return;
+        if (entry.duration >= 55) markAudioProtection('longtask-' + Math.round(entry.duration) + 'ms', 3200);
+        if (entry.startTime > 15000 && entry.duration < 120) return;
         console.debug('[MineradioPerf] longtask', Math.round(entry.startTime) + 'ms', Math.round(entry.duration) + 'ms');
       });
     });
     observer.observe({ entryTypes: ['longtask'] });
-    setTimeout(function(){ try { observer.disconnect(); } catch (e) {} }, 16000);
   } catch (e) {}
 }
 installStartupLongTaskObserver();
@@ -11658,12 +11716,16 @@ function beginListenSession(song, context) {
     maxProgress: 0,
   };
 }
-function updateListenStatsTick(force) {
+function updateListenStatsTick(force, opts) {
+  opts = opts || {};
   if (!audio || !audio.duration || audio.paused) return;
   var song = currentCoverSong();
   if (!song) return;
   var key = queueItemKey(song);
-  if (!listenSession || listenSession.key !== key) beginListenSession(song, activeRadioContext);
+  if (!listenSession || listenSession.key !== key) {
+    if (opts.noBegin) return;
+    beginListenSession(song, activeRadioContext);
+  }
   if (!listenSession) return;
   var now = Date.now();
   var audioTime = isFinite(audio.currentTime) ? audio.currentTime : 0;
@@ -11678,8 +11740,8 @@ function updateListenStatsTick(force) {
 }
 function finalizeListenSession(completed) {
   if (!listenSession) return;
-  updateListenStatsTick(true);
   var session = listenSession;
+  updateListenStatsTick(true, { noBegin: true });
   listenSession = null;
   var effective = completed || session.listenMs >= 45000 || session.maxProgress >= 0.5 || (!audio || !audio.duration ? session.listenMs >= 30000 : false);
   if (!effective) return;
@@ -16256,9 +16318,23 @@ function bindPlaybackProgressEvents(audioEl) {
   ['loadedmetadata', 'durationchange', 'timeupdate', 'seeked', 'play', 'pause', 'emptied'].forEach(function(name){
     audioEl.addEventListener(name, updatePlaybackProgressUi);
   });
+  audioEl.addEventListener('seeked', function(){ syncLyricsAfterSeek('media-seeked', true); });
   ['play', 'playing', 'pause', 'ended', 'emptied', 'abort', 'error'].forEach(function(name){
     audioEl.addEventListener(name, function(){ syncPlaybackStateFromAudioEvent(name); });
   });
+}
+function syncLyricsAfterSeek(reason, forceOverlay) {
+  if (!audio) return;
+  try { if (typeof tickLyricsParticles === 'function') tickLyricsParticles(); } catch (e) {}
+  if (forceOverlay) {
+    try { if (typeof pushDesktopLyricsState === 'function') pushDesktopLyricsState(true); } catch (e) {}
+    try { if (typeof pushMenuBarLyricsState === 'function') pushMenuBarLyricsState(true); } catch (e) {}
+  }
+  try {
+    if (reason && console && console.debug) {
+      console.debug('[LyricsSeekSync]', reason, isFinite(audio.currentTime) ? Number(audio.currentTime.toFixed(3)) : 0);
+    }
+  } catch (e) {}
 }
 function emitProgressDragParticles(x, y) {
   var now = performance.now();
@@ -16286,6 +16362,7 @@ function seekFromProgressPointer(e, emitParticles) {
   audio.currentTime = ratio * durationSec;
   setProgressVisual(ratio * 100);
   syncBeatMapPlaybackCursor(audio.currentTime);
+  syncLyricsAfterSeek('progress-drag', false);
   if (emitParticles) emitProgressDragParticles(e.clientX, rect.top + rect.height / 2);
 }
 var progressBar = document.getElementById('progress-bar');
@@ -16305,6 +16382,7 @@ function endProgressDrag(e) {
   progressDragState.active = false;
   progressBar.classList.remove('is-dragging');
   try { progressBar.releasePointerCapture(e.pointerId); } catch (err) {}
+  syncLyricsAfterSeek('progress-release', true);
 }
 progressBar.addEventListener('pointerup', endProgressDrag);
 progressBar.addEventListener('pointercancel', endProgressDrag);
@@ -22719,6 +22797,7 @@ function menuBarLyricsPayload() {
     title: meta.title,
     artist: meta.artist,
     playing: !!playing,
+    progress: clampRange(Number(lyric.progress) || 0, 0, 1),
     colors: desktopOverlayColors()
   };
 }
@@ -22763,11 +22842,12 @@ function pushMenuBarLyricsState(force) {
     return;
   }
   var now = performance.now();
-  if (!force && now - desktopOverlayPushState.menuBarAt < 280) return;
+  var minMenuBarGap = (typeof isAudioProtectionActive === 'function' && isAudioProtectionActive()) ? 180 : 60;
+  if (!force && now - desktopOverlayPushState.menuBarAt < minMenuBarGap) return;
   var payload = menuBarLyricsPayload();
   var colors = payload.colors || {};
-  var key = payload.enabled + '|' + payload.text + '|' + payload.title + '|' + payload.artist + '|' + payload.playing + '|' + colors.primary + '|' + colors.secondary + '|' + colors.highlight + '|' + colors.glow;
-  if (!force && key === desktopOverlayPushState.lastMenuBarKey && now - desktopOverlayPushState.menuBarAt < 1200) return;
+  var key = payload.enabled + '|' + payload.text + '|' + Math.round((payload.progress || 0) * 10000) + '|' + payload.title + '|' + payload.artist + '|' + payload.playing + '|' + colors.primary + '|' + colors.secondary + '|' + colors.highlight + '|' + colors.glow;
+  if (!force && key === desktopOverlayPushState.lastMenuBarKey && now - desktopOverlayPushState.menuBarAt < 260) return;
   desktopOverlayPushState.menuBarAt = now;
   desktopOverlayPushState.lastMenuBarKey = key;
   if (force) console.log('[MenuBarLyrics] renderer update', payload);
@@ -22835,7 +22915,7 @@ function syncDesktopOverlayState() {
 }
 setInterval(function(){
   if (fx && (fx.desktopLyrics || fx.menuBarLyrics || fx.wallpaperMode)) syncDesktopOverlayState();
-}, 320);
+}, 60);
 
 // 全屏
 var desktopFullscreenActive = false;
@@ -23052,10 +23132,63 @@ var renderPerfState = {
   longFrameBurst: 0,
   pressureUntil: 0,
   lastRenderAt: 0,
-  lastSampleAt: performance.now()
+  lastSampleAt: performance.now(),
+  trace: []
 };
 window.__mineradioPerf = renderPerfState;
 var splashWarmRenderLast = 0;
+var perfFrameProbe = null;
+function pushPerfTrace(entry) {
+  try {
+    renderPerfState.trace.push(entry);
+    if (renderPerfState.trace.length > 80) renderPerfState.trace.splice(0, renderPerfState.trace.length - 80);
+  } catch (e) {}
+}
+function beginPerfFrameProbe(now, rawDt) {
+  perfFrameProbe = {
+    start: now,
+    last: now,
+    rawDt: rawDt,
+    sections: []
+  };
+}
+function markPerfFrameSection(name) {
+  if (!perfFrameProbe) return;
+  var now = performance.now();
+  var duration = now - perfFrameProbe.last;
+  perfFrameProbe.last = now;
+  perfFrameProbe.sections.push({ name: name, duration: duration });
+}
+function finishPerfFrameProbe(reason) {
+  if (!perfFrameProbe) return;
+  var now = performance.now();
+  var total = now - perfFrameProbe.start;
+  var rawDtMs = (perfFrameProbe.rawDt || 0) * 1000;
+  var shouldLog = total >= 34 || rawDtMs >= 85 || reason;
+  if (shouldLog) {
+    var top = perfFrameProbe.sections
+      .slice()
+      .sort(function(a, b){ return b.duration - a.duration; })
+      .slice(0, 6)
+      .map(function(item){ return item.name + ':' + item.duration.toFixed(1) + 'ms'; });
+    var entry = {
+      at: Math.round(now),
+      reason: reason || (rawDtMs >= 85 ? 'frame-gap' : 'slow-frame'),
+      totalMs: Number(total.toFixed(1)),
+      rawDtMs: Number(rawDtMs.toFixed(1)),
+      mode: renderPerfState.mode,
+      preset: fx && fx.preset,
+      audioTime: audio && isFinite(audio.currentTime) ? Number(audio.currentTime.toFixed(3)) : 0,
+      top: top
+    };
+    pushPerfTrace(entry);
+    console.debug('[MineradioFrameTrace]', entry);
+  }
+  perfFrameProbe = null;
+}
+window.__mineradioPerfReport = function(){
+  return (renderPerfState.trace || []).slice();
+};
 function isMainSceneCoveredBySplash() {
   return document.body.classList.contains('splash-active') && !document.body.classList.contains('splash-revealing');
 }
@@ -23088,6 +23221,7 @@ function shouldSkipAdaptiveRenderFrame(now) {
   return false;
 }
 function sampleRenderPerf(now, dt) {
+  sampleAudioPlaybackHealth(now, dt);
   renderPerfState.frames += 1;
   if (dt > RENDER_LONG_FRAME_DT) {
     renderPerfState.longFrames += 1;
@@ -23111,6 +23245,7 @@ function animate() {
   var rawDt = (now - prevTime) / 1000;
   var dt = Math.min(rawDt, RENDER_MAX_DT);
   prevTime = now;
+  beginPerfFrameProbe(now, rawDt);
   sampleRenderPerf(now, rawDt);
   uniforms.uTime.value += dt;
   if (isMainSceneCoveredBySplash()) {
@@ -23287,6 +23422,7 @@ function animate() {
       beatPulse *= 0.34;
     }
   }
+  markPerfFrameSection('audio-analysis');
   if (djMode.active) {
     bass = Math.min(1.00, bass * 1.06 + beatPulse * 0.085);
     mid = Math.min(0.76, mid * 1.00 + clamp01(djMode.sectionChange * 1.6) * 0.020);
@@ -23299,6 +23435,7 @@ function animate() {
   uniforms.uVinylSpin.value = (uniforms.uVinylSpin.value + dt * vinylSpinSpeed) % (Math.PI * 2);
 
   updateParticlePointerFrame();
+  markPerfFrameSection('pointer');
   uniforms.uBass.value   = bass;
   uniforms.uMid.value    = mid;
   uniforms.uTreble.value = treble;
@@ -23317,18 +23454,24 @@ function animate() {
 
   updateRipples(dt);
   updateFloatLayer(dt);
+  markPerfFrameSection('layers');
   if (shelfManager) shelfManager.update(dt);
+  markPerfFrameSection('shelf');
   tickLyricsParticles();
+  markPerfFrameSection('lyrics-tick');
   updateHomeAudioVisual(dt);
+  markPerfFrameSection('home-visual');
 
   // 电影镜头
   updateCinema(dt);
   updateFreeCamera(dt);
   updateCamera();
   applySkullCameraPose(dt);
+  markPerfFrameSection('camera');
 
   // v7.2 旋转 = 头部+眼球追踪 + 鼠标/手势拖动 + 惯性
   tickGestureRotation(dt);
+  markPerfFrameSection('gesture');
   var skullPresetActive = fx && fx.preset === SKULL_PRESET_INDEX;
   particles.visible = !skullPresetActive;
   if (bloomParticles) bloomParticles.visible = !skullPresetActive && fx.bloom && fx.bloomStrength > 0.01;
@@ -23349,8 +23492,9 @@ function animate() {
     backCoverGroup.rotation.copy(particles.rotation);
   }
   updateSkullParticleLayer(dt);
+  markPerfFrameSection('skull');
   updateStageLyrics3D(dt);
-  syncDesktopOverlayState();
+  markPerfFrameSection('lyrics-3d');
 
   // 缩略图脉动
   if (currentIdx >= 0) {
@@ -23360,5 +23504,7 @@ function animate() {
   }
 
   renderer.render(scene, camera);
+  markPerfFrameSection('render');
+  finishPerfFrameProbe();
 }
 animate();

@@ -44,11 +44,10 @@
   function compactMenuBarText(payload) {
     payload = payload || {};
     var text = String(payload.text || '').replace(/\s+/g, ' ').trim();
-    var title = String(payload.title || 'Mineradio').replace(/\s+/g, ' ').trim();
+    var title = String(payload.title || '').replace(/\s+/g, ' ').trim();
     var artist = String(payload.artist || '').replace(/\s+/g, ' ').trim();
-    var raw = text || (artist ? title + ' - ' + artist : title) || 'Mineradio';
-    var chars = Array.from(raw);
-    return chars.length > 26 ? chars.slice(0, 26).join('') + '…' : raw;
+    var raw = text || (artist && title ? title + ' - ' + artist : title);
+    return Array.from(raw).slice(0, 96).join('');
   }
 
   function cssColor(value, fallback) {
@@ -63,30 +62,46 @@
       var text = compactMenuBarText(payload);
       if (!text) return payload;
       var colors = payload.colors || {};
+      var progress = Number(payload.progress);
+      if (!isFinite(progress)) progress = 0;
+      progress = Math.max(0, Math.min(1, progress));
       var canvas = document.createElement('canvas');
       var context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) return payload;
       var font = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif';
-      var fontSize = 28;
-      var padX = 9;
-      var height = 34;
-      context.font = '700 ' + fontSize + 'px ' + font;
-      var width = Math.max(48, Math.min(360, Math.ceil(context.measureText(text).width + padX * 2)));
+      var fontSize = 32;
+      var padX = 12;
+      var height = 38;
+      context.font = '800 ' + fontSize + 'px ' + font;
+      var textWidth = context.measureText(text).width;
+      var width = Math.max(56, Math.min(430, Math.ceil(textWidth + padX * 2)));
       canvas.width = width;
       canvas.height = height;
       context.clearRect(0, 0, width, height);
-      context.font = '700 ' + fontSize + 'px ' + font;
-      context.textAlign = 'center';
+      context.font = '800 ' + fontSize + 'px ' + font;
+      context.textAlign = 'left';
       context.textBaseline = 'middle';
-      var gradient = context.createLinearGradient(0, 0, width, 0);
-      gradient.addColorStop(0, cssColor(colors.primary, '#d6f8ff'));
-      gradient.addColorStop(0.5, cssColor(colors.highlight, '#fff0b8'));
-      gradient.addColorStop(1, cssColor(colors.secondary || colors.glow, '#9cffdf'));
-      context.shadowColor = cssColor(colors.glow, 'rgba(156,255,223,0.48)');
-      context.shadowBlur = 4;
-      context.fillStyle = gradient;
-      context.fillText(text, width / 2, height / 2 + 0.5);
-      context.shadowBlur = 0;
+      var innerWidth = Math.max(1, width - padX * 2);
+      var progressX = textWidth * progress;
+      var maxScroll = Math.max(0, textWidth - innerWidth);
+      var scrollX = Math.max(0, Math.min(maxScroll, progressX - innerWidth * 0.5));
+      var textLeft = textWidth <= innerWidth ? (width - textWidth) / 2 : padX - scrollX;
+      var highlightWidth = Math.max(0, Math.min(textWidth, textWidth * progress));
+      context.shadowColor = 'rgba(0,0,0,0.42)';
+      context.shadowBlur = 2;
+      context.fillStyle = 'rgba(222,230,238,0.72)';
+      context.fillText(text, textLeft, height / 2 + 1);
+      if (highlightWidth > 0.5) {
+        context.save();
+        context.beginPath();
+        context.rect(Math.floor(textLeft), 0, Math.ceil(highlightWidth + 1), height);
+        context.clip();
+        context.shadowColor = 'rgba(35,255,151,0.36)';
+        context.shadowBlur = 2;
+        context.fillStyle = cssColor(colors.karaoke || colors.secondary, '#20e37a');
+        context.fillText(text, textLeft, height / 2 + 1);
+        context.restore();
+      }
       var image = context.getImageData(0, 0, width, height);
       payload.gradientIcon = {
         width: width,

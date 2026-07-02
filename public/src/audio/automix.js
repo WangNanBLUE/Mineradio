@@ -67,6 +67,25 @@ function canAutoMixCurrentTrack() {
   if (isPodcastSong(playQueue[currentIdx])) return false;
   return true;
 }
+function autoMixLogState(label, payload) {
+  try { console.log('[AutoMixState]', Object.assign({ label: label }, payload || {})); } catch (e) {}
+}
+function abortAutoMixTransition(reason, prepared) {
+  if (autoMixState.transitionFrame) {
+    try { cancelAnimationFrame(autoMixState.transitionFrame); } catch (e) {}
+  }
+  autoMixState.transitionFrame = 0;
+  autoMixState.transitionActive = false;
+  autoMixState.scheduledAudio = null;
+  disconnectAutoMixTransitionOutput(prepared && prepared.audio);
+  resetAutoMixTempo(prepared && prepared.audio);
+  autoMixLogState('abort-transition', {
+    reason: reason || '',
+    index: prepared ? prepared.index : -1,
+    token: prepared ? prepared.token : -1,
+    trackSwitchToken: trackSwitchToken
+  });
+}
 function nextQueueIndexForAutoMix() {
   if (!playQueue.length || currentIdx < 0) return -1;
   if (playMode === 'shuffle') return Math.floor(Math.random() * playQueue.length);
@@ -421,16 +440,40 @@ function resolveSongPlaybackUrl(song, qualityOverride) {
   });
 }
 function prepareAutoMixNextTrack(idx, token) {
-  if (idx < 0 || idx >= playQueue.length || !canAutoMixCurrentTrack()) return Promise.resolve(null);
+  if (idx < 0 || idx >= playQueue.length || !canAutoMixCurrentTrack()) {
+    autoMixLogState('prepare-skip', {
+      index: idx,
+      queueLength: playQueue.length,
+      currentIdx: currentIdx,
+      enabled: !!autoMixState.enabled,
+      transitionActive: !!autoMixState.transitionActive,
+      paused: audio ? !!audio.paused : true,
+      duration: audio && isFinite(audio.duration) ? roundAutoMixMetric(audio.duration) : null
+    });
+    return Promise.resolve(null);
+  }
   if (autoMixState.prepared && autoMixState.prepared.index === idx && autoMixState.prepared.token === token) return Promise.resolve(autoMixState.prepared);
   if (autoMixState.preparing && autoMixState.preparing.index === idx && autoMixState.preparing.token === token) return autoMixState.preparing.promise;
   var fromSong = playQueue[currentIdx];
   var nextSong = hydrateCustomCover(playQueue[idx]);
   if (!isAutoMixSongCandidate(fromSong) || !isAutoMixSongCandidate(nextSong)) return Promise.resolve(null);
   playQueue[idx] = nextSong;
+  autoMixLogState('prepare-start', {
+    from: fromSong ? (fromSong.name || fromSong.title || fromSong.id || '') : '',
+    to: nextSong ? (nextSong.name || nextSong.title || nextSong.id || '') : '',
+    index: idx,
+    token: token
+  });
   var promise = resolveSongPlaybackUrl(nextSong).then(function(resolved){
     if (token !== trackSwitchToken || !canAutoMixCurrentTrack()) return null;
-    if (!resolved.data.url || resolved.data.trial) return null;
+    if (!resolved.data.url || resolved.data.trial) {
+      autoMixLogState('prepare-no-url', {
+        index: idx,
+        trial: !!(resolved.data && resolved.data.trial),
+        code: resolved.data && resolved.data.code
+      });
+      return null;
+    }
     var nextAudio = ensureAutoMixAudio();
     nextAudio.pause();
     nextAudio.volume = 0;
@@ -550,9 +593,8 @@ function scheduleAutoMixForCurrentTrack(token) {
     var liveQuiet = prepared ? updateAutoMixLiveQuietTail(remain, prepared.profile, currentTime) : null;
     var triggerReason = prepared ? autoMixTransitionReason(remain, prepared.profile, currentTime, liveQuiet) : '';
     if (!armed && prepared && triggerReason) {
-      armed = true;
       logAutoMixTrigger(prepared, triggerReason, remain, currentTime, liveQuiet);
-      startAutoMixTransition(prepared);
+      armed = startAutoMixTransition(prepared);
     }
   };
   autoMixState.timeupdateAudio = audio;
@@ -697,23 +739,33 @@ function startAutoMixTransition(prepared) {
   autoMixState.transitionActive = true;
   autoMixState.fadeSerial++;
   var fadeSerial = autoMixState.fadeSerial;
-  currentIdx = prepared.index;
   autoMixState.scheduledAudio = nextAudio;
+  autoMixLogState('transition-start', {
+    index: prepared.index,
+    token: prepared.token,
+    trackSwitchToken: trackSwitchToken,
+    oldPaused: !!oldAudio.paused,
+    nextReadyState: nextAudio.readyState,
+    nextNetworkState: nextAudio.networkState
+  });
   beginAutoMixIncomingPlayback(prepared).then(function(startedOk){
     if (fadeSerial !== autoMixState.fadeSerial) return;
     if (!startedOk) {
-      autoMixState.scheduledAudio = null;
-      autoMixState.transitionActive = false;
+      abortAutoMixTransition('incoming-play-failed', prepared);
       resetAutoMixPrepared();
       advanceToNextTrack({ auto: true });
       return;
     }
     Promise.resolve(playQueueAt(prepared.index, { autoMixIncoming: prepared, fade: false, preserveHomeState: true })).catch(function(err){
       console.warn('[AutoMixStart]', err);
-      autoMixState.scheduledAudio = null;
-      autoMixState.transitionActive = false;
+      abortAutoMixTransition('playQueueAt-failed', prepared);
+      resetAutoMixPrepared();
     });
     runAutoMixFade(prepared, oldAudio, nextAudio, fadeSerial);
+  }).catch(function(err){
+    console.warn('[AutoMixTransition]', err);
+    abortAutoMixTransition('transition-exception', prepared);
+    resetAutoMixPrepared();
   });
   return true;
 }

@@ -432,6 +432,36 @@ async function analyzeAudioBeats(audioUrl, durationSec, token, options) {
   options = options || {};
   var analysisProfile = cinemaAnalysisProfileForSong(options.song);
   var softGrooveAnalysis = !!(analysisProfile && analysisProfile.softGroove);
+  var beatTrace = { start: performance.now(), last: performance.now(), phases: [], mode: options.prefetch ? 'prefetch' : (options.background ? 'background' : 'current') };
+  function markBeatTrace(name) {
+    try {
+      var now = performance.now();
+      beatTrace.phases.push({ name: name, duration: now - beatTrace.last });
+      beatTrace.last = now;
+    } catch (e) {}
+  }
+  function finishBeatTrace(reason) {
+    try {
+      var now = performance.now();
+      var total = now - beatTrace.start;
+      if (total < 420 && reason !== 'cancel') return;
+      var top = beatTrace.phases
+        .slice()
+        .sort(function(a, b){ return b.duration - a.duration; })
+        .slice(0, 8)
+        .map(function(item){ return item.name + ':' + item.duration.toFixed(1) + 'ms'; });
+      var entry = {
+        reason: reason || 'complete',
+        mode: beatTrace.mode,
+        totalMs: Number(total.toFixed(1)),
+        song: options.song ? (options.song.name || options.song.title || options.song.id || '') : '',
+        audioTime: audio && isFinite(audio.currentTime) ? Number(audio.currentTime.toFixed(3)) : 0,
+        top: top
+      };
+      if (typeof pushPerfTrace === 'function') pushPerfTrace(Object.assign({ type: 'beatmap-analysis' }, entry));
+      console.debug('[BeatMapTrace]', entry);
+    } catch (e) {}
+  }
   try {
     beatMapBusy = true;
     if (options.prefetch) showBeatChip('预热下一首节奏…');
@@ -440,8 +470,10 @@ async function analyzeAudioBeats(audioUrl, durationSec, token, options) {
     if (token !== beatMapToken) { hideBeatChip(); beatMapBusy = false; return null; }
     showBeatChip('正在分析节奏…');
     var resp = await fetch(audioUrl);
+    markBeatTrace('fetch');
     if (token !== beatMapToken) { hideBeatChip(); return null; }
     var ab = await resp.arrayBuffer();
+    markBeatTrace('array-buffer');
     if (token !== beatMapToken) { hideBeatChip(); return null; }
 
     // 用临时 AudioContext 解码 (我们不能复用 audioCtx 因为它可能 closed)
@@ -453,6 +485,7 @@ async function analyzeAudioBeats(audioUrl, durationSec, token, options) {
       dc.decodeAudioData(ab.slice(0), resolve, reject);
     }).catch(function(e){ console.warn('decode failed:', e); return null; });
     dc.close && dc.close();
+    markBeatTrace('decode');
     if (!buffer) { hideBeatChip(); return null; }
     if (token !== beatMapToken) { hideBeatChip(); return null; }
 
@@ -491,12 +524,16 @@ async function analyzeAudioBeats(audioUrl, durationSec, token, options) {
     }
     var bands = [];
     bands.push(await renderBand(38, 155));
+    markBeatTrace('band-low');
     if (token !== beatMapToken || !bands[0]) { hideBeatChip(); return null; }
     bands.push(await renderBand(130, 420));
+    markBeatTrace('band-body');
     if (token !== beatMapToken || !bands[1]) { hideBeatChip(); return null; }
     bands.push(await renderBand(420, 2600));
+    markBeatTrace('band-vocal');
     if (token !== beatMapToken || !bands[2]) { hideBeatChip(); return null; }
     bands.push(await renderBand(1800, 9000));
+    markBeatTrace('band-snap');
     if (token !== beatMapToken) { hideBeatChip(); return null; }
     var lowPcm = bands[0];
     var bodyPcm = bands[1];
@@ -525,12 +562,16 @@ async function analyzeAudioBeats(audioUrl, durationSec, token, options) {
     }
     var frameBands = [];
     frameBands.push(await makeFrameEnergy(lowPcm));
+    markBeatTrace('frame-low');
     await yieldToIdle(beatAnalysisYieldMs(options, 90, 520));
     frameBands.push(await makeFrameEnergy(bodyPcm));
+    markBeatTrace('frame-body');
     await yieldToIdle(beatAnalysisYieldMs(options, 90, 520));
     frameBands.push(await makeFrameEnergy(vocalPcm));
+    markBeatTrace('frame-vocal');
     await yieldToIdle(beatAnalysisYieldMs(options, 90, 520));
     frameBands.push(await makeFrameEnergy(snapPcm));
+    markBeatTrace('frame-snap');
     if (token !== beatMapToken || !frameBands[0] || !frameBands[1] || !frameBands[2] || !frameBands[3]) { hideBeatChip(); return null; }
     var energy = frameBands[0];
     var bodyEnergy = frameBands[1];
@@ -1180,6 +1221,7 @@ async function analyzeAudioBeats(audioUrl, durationSec, token, options) {
     if (options.prefetch) hideBeatChip();
     else showBeatChip('节奏缓冲中…');
     var tempoSource = musicTempoBeats.length >= 4 ? 'music-tempo' : 'local';
+    markBeatTrace('beat-select');
     var autoMixFeatures = await analyzeAutoMixAdvancedFeatures(buffer, frameBands, {
       gridStep: gridStep,
       tempoSource: tempoSource,
@@ -1188,10 +1230,13 @@ async function analyzeAudioBeats(audioUrl, durationSec, token, options) {
       vocalRef: vocalRef,
       snapRef: snapRef
     }, token, options);
+    markBeatTrace('automix-features');
     if (token !== beatMapToken) { hideBeatChip(); return null; }
+    finishBeatTrace('complete');
     return { kicks: kicks, beats: beats, pulseBeats: pulseBeats, cameraBeats: cameraBeats, gridStep: gridStep, tempoSource: tempoSource, analysisProfile: analysisProfile.id || 'default', duration: buffer.duration, visualBeatCount: visualBeatCount, autoMixFeatures: autoMixFeatures, analyzedAt: Date.now() };
   } catch (e) {
     console.warn('beat analysis failed:', e);
+    finishBeatTrace('error');
     hideBeatChip();
     return null;
   } finally {

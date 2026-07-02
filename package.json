@@ -9,12 +9,17 @@
     "start": "npm run tauri:dev",
     "build": "npm run tauri:build",
     "build:mac": "npm run tauri:build:mac",
+    "build:mac:arm64": "npm run tauri:build:mac:arm64",
+    "build:mac:x64": "npm run tauri:build:mac:x64",
+    "build:mac:all": "npm run tauri:build:mac:arm64 && npm run tauri:build:mac:x64",
     "build:mac:debug": "npm run tauri:build:mac:debug",
-    "build:win": "tauri build --bundles nsis",
+    "build:win": "node scripts/build-tauri-windows.js",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "tauri:build:mac": "tauri build --bundles dmg && node scripts/package-tauri-mac-release.js",
-    "tauri:build:mac:debug": "tauri build --debug --bundles dmg && node scripts/package-tauri-mac-release.js --debug"
+    "tauri:build:mac": "npm run tauri:build:mac:arm64",
+    "tauri:build:mac:arm64": "MACOSX_DEPLOYMENT_TARGET=11.0 MINERADIO_TAURI_MAC_ARCH=arm64 MINERADIO_TAURI_NODE_ARCH=arm64 tauri build --target aarch64-apple-darwin --bundles dmg && MINERADIO_TAURI_MAC_ARCH=arm64 MINERADIO_TAURI_TARGET_TRIPLE=aarch64-apple-darwin node scripts/package-tauri-mac-release.js",
+    "tauri:build:mac:x64": "MACOSX_DEPLOYMENT_TARGET=11.0 MINERADIO_TAURI_MAC_ARCH=x64 MINERADIO_TAURI_NODE_ARCH=x64 tauri build --target x86_64-apple-darwin --bundles dmg && MINERADIO_TAURI_MAC_ARCH=x64 MINERADIO_TAURI_TARGET_TRIPLE=x86_64-apple-darwin node scripts/package-tauri-mac-release.js",
+    "tauri:build:mac:debug": "MACOSX_DEPLOYMENT_TARGET=11.0 MINERADIO_TAURI_MAC_ARCH=arm64 MINERADIO_TAURI_NODE_ARCH=arm64 tauri build --debug --target aarch64-apple-darwin --bundles dmg && MINERADIO_TAURI_MAC_ARCH=arm64 MINERADIO_TAURI_TARGET_TRIPLE=aarch64-apple-darwin node scripts/package-tauri-mac-release.js --debug"
   },
   "mineradio": {
     "update": {

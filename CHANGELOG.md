@@ -8,6 +8,7 @@
 - Tauri 重建原桌面能力：窗口控制、macOS 原生全屏、单实例唤起、显示器状态、JSON 导入导出、全局快捷键、更新安装包打开和外部链接打开。
 - Tauri 重建桌面歌词、壁纸模式和 macOS 顶部菜单栏歌词：支持 overlay 状态同步、鼠标穿透/拖拽、上一首、播放/暂停、下一首等基础控制。
 - macOS 顶部菜单栏歌词新增渐变文字显示；非 macOS 平台继续使用普通 tray 文本。
+- 修复 macOS 打包兼容性：包内 Node runtime 固定为 macOS 11+ 兼容版本，macOS DMG 会重建完整 ad-hoc 签名，避免在其他 M1 设备上因本机 Node 最低系统版本过高或签名资源不完整而打不开。
 - Tauri 重建网易云音乐与 QQ 音乐登录窗口：使用独立 WebView 会话、原生 Cookie 读取和播放票据 warmup，继续复用现有登录流程。
 - 将 Tauri 设为默认主线：`npm start`、`npm run build`、`npm run build:mac` 默认走 Tauri。
 - 完全移除 Electron 运行入口和旧打包链路：删除 `desktop/`、Electron 依赖、electron-builder 配置、Electron 打包脚本和 Electron 专用安装器资源。

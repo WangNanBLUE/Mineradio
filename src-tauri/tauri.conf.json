@@ -62,6 +62,9 @@
       "resources/package.json": "package.json",
       "../server.js": "server.js",
       "../dj-analyzer.js": "dj-analyzer.js"
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
     }
   }
 }

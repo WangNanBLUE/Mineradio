@@ -1,11 +1,14 @@
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
 const sourceNodeModules = path.join(root, 'node_modules');
 const outRoot = path.join(root, 'src-tauri', 'resources');
 const outNodeModules = path.join(outRoot, 'node_modules');
 const outNodeBin = path.join(outRoot, 'node', 'bin');
+const runtimeCacheRoot = path.join(root, '.tauri-runtime-cache');
+const nodeRuntimeVersion = process.env.MINERADIO_TAURI_NODE_VERSION || 'v20.20.2';
 
 const runtimeRoots = [
   'NeteaseCloudMusicApi',
@@ -31,14 +34,62 @@ function copyDir(src, dest) {
   });
 }
 
-function findCurrentNodeBinary() {
-  const candidate = process.execPath;
-  if (candidate && fs.existsSync(candidate)) return candidate;
-  throw new Error('无法定位当前 Node 可执行文件');
+function nodeRuntimePlatform() {
+  if (process.platform !== 'darwin') return process.platform;
+  return 'darwin';
+}
+
+function nodeRuntimeArch() {
+  if (process.env.MINERADIO_TAURI_NODE_ARCH) return process.env.MINERADIO_TAURI_NODE_ARCH;
+  if (process.env.TAURI_ARCH) return process.env.TAURI_ARCH === 'aarch64' ? 'arm64' : process.env.TAURI_ARCH;
+  if (process.env.CARGO_BUILD_TARGET && /aarch64|arm64/.test(process.env.CARGO_BUILD_TARGET)) return 'arm64';
+  if (process.env.CARGO_BUILD_TARGET && /x86_64|x64/.test(process.env.CARGO_BUILD_TARGET)) return 'x64';
+  return process.arch === 'arm64' ? 'arm64' : 'x64';
+}
+
+function downloadFileSync(url, dest) {
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const tmp = `${dest}.${process.pid}.tmp`;
+  try {
+    execFileSync('curl', ['-L', '--fail', '--silent', '--show-error', '-o', tmp, url], { stdio: 'inherit' });
+    fs.renameSync(tmp, dest);
+  } catch (error) {
+    fs.rmSync(tmp, { force: true });
+    throw error;
+  }
+}
+
+function ensureBundledNodeRuntime() {
+  if (process.env.MINERADIO_TAURI_NODE_BINARY) {
+    const custom = path.resolve(process.env.MINERADIO_TAURI_NODE_BINARY);
+    if (!fs.existsSync(custom)) throw new Error(`MINERADIO_TAURI_NODE_BINARY 不存在: ${custom}`);
+    return custom;
+  }
+  const platform = nodeRuntimePlatform();
+  const arch = nodeRuntimeArch();
+  if (platform !== 'darwin') {
+    const current = process.execPath;
+    if (current && fs.existsSync(current)) return current;
+    throw new Error('无法定位当前 Node 可执行文件');
+  }
+  const archiveName = `node-${nodeRuntimeVersion}-darwin-${arch}.tar.xz`;
+  const archivePath = path.join(runtimeCacheRoot, archiveName);
+  const extractDir = path.join(runtimeCacheRoot, `node-${nodeRuntimeVersion}-darwin-${arch}`);
+  const nodeBinary = path.join(extractDir, 'bin', 'node');
+  if (fs.existsSync(nodeBinary)) return nodeBinary;
+  if (!fs.existsSync(archivePath)) {
+    const url = `https://nodejs.org/download/release/latest-v20.x/${archiveName}`;
+    console.log(`[TauriResources] downloading compatible Node runtime: ${url}`);
+    downloadFileSync(url, archivePath);
+  }
+  fs.rmSync(extractDir, { recursive: true, force: true });
+  execFileSync('tar', ['-xf', archivePath, '-C', runtimeCacheRoot], { stdio: 'inherit' });
+  if (!fs.existsSync(nodeBinary)) throw new Error(`Node runtime 解压失败: ${nodeBinary}`);
+  return nodeBinary;
 }
 
 function copyNodeRuntime() {
-  const source = findCurrentNodeBinary();
+  const source = ensureBundledNodeRuntime();
   const dest = path.join(outNodeBin, process.platform === 'win32' ? 'node.exe' : 'node');
   fs.mkdirSync(outNodeBin, { recursive: true });
   fs.copyFileSync(source, dest);

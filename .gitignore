@@ -1,5 +1,6 @@
 # Dependencies
 node_modules/
+.tauri-runtime-cache/
 
 # Build output
 dist/
